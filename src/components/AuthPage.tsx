@@ -251,6 +251,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     try {
       // 1. Direct user match if staff was selected
       let user = userToAuth || (cleanEmail ? storageService.findUserByEmail(cleanEmail) : null);
+      let authenticatedViaSupabase = false;
 
       // 2. PIN-based direct lookup if 4-digit PIN entered without email
       if (!user && enteredPass) {
@@ -278,6 +279,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 createdAt: data.user.created_at,
                 lastLoginAt: new Date().toISOString(),
               };
+              authenticatedViaSupabase = true;
             }
           } catch {}
         }
@@ -304,7 +306,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       }
 
       // Verify personal Password, 4-digit PIN, or (if no personal PW is set) Master Passcode
-      const isCredentialValid = storageService.verifyUserLoginCredential(user, enteredPass);
+      const isCredentialValid = authenticatedViaSupabase || storageService.verifyUserLoginCredential(user, enteredPass);
 
       if (!isCredentialValid) {
         setError(`Incorrect PIN or password for ${user.fullName}. Please verify your 4-digit PIN or account password.`);

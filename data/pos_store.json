@@ -148,11 +148,11 @@
       "category": "Writing & Pens",
       "costPrice": 2,
       "sellingPrice": 4.5,
-      "stockLevel": 4,
+      "stockLevel": 6,
       "lowStockThreshold": 5,
       "unit": "pcs",
       "description": "",
-      "updatedAt": "2026-11-25T11:47:40.894+00:00"
+      "updatedAt": "2026-11-25T14:05:45.09+00:00"
     },
     {
       "id": "prod-import-1795600845307-105-34bw",
@@ -3709,6 +3709,34 @@
       "unit": "pcs",
       "description": "",
       "updatedAt": "2026-11-25T10:00:54.833+00:00"
+    },
+    {
+      "id": "prod-1796031470142",
+      "sku": "STN-0266",
+      "barcode": "890123000266",
+      "name": "Watercolor Paints (Tubes)",
+      "category": "Writing & Pens",
+      "costPrice": 2,
+      "sellingPrice": 4.5,
+      "stockLevel": 25,
+      "lowStockThreshold": 5,
+      "unit": "pcs",
+      "description": "",
+      "updatedAt": "2026-11-30T09:37:50.142+00:00"
+    },
+    {
+      "id": "probe-1797951430762",
+      "sku": "PROBE-probe-1797951430762",
+      "barcode": "",
+      "name": "__probe_test__",
+      "category": "Diagnostic",
+      "costPrice": 1,
+      "sellingPrice": 1,
+      "stockLevel": 0,
+      "lowStockThreshold": 5,
+      "unit": "pcs",
+      "description": "Temporary RLS diagnostic probe",
+      "updatedAt": "2026-12-22T14:57:11.275586+00:00"
     }
   ],
   "customers": [],
@@ -3810,7 +3838,13 @@
           "lineCostTotal": 4,
           "discountPercent": 0
         }
-      ]
+      ],
+      "isReturned": true,
+      "status": "returned",
+      "returnedAt": "2026-11-25T14:05:45.090Z",
+      "returnReason": "Customer Return (Defective/Damaged)",
+      "refundMethod": "cash",
+      "returnedBy": "Amanueal Getahun"
     },
     {
       "id": "sale-1795601082152",
@@ -3942,8 +3976,8 @@
       "password": "Sappy#1313"
     }
   ],
-  "lastSyncedAt": "2026-11-25T13:55:10.489Z",
-  "version": 74520,
+  "lastSyncedAt": "2026-12-23T15:25:39.728Z",
+  "version": 75328,
   "isReset": false,
   "initialized": true,
   "resetEpoch": 1795598398424

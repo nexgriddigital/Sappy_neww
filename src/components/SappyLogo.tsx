@@ -136,12 +136,8 @@ export const SappyLogo: React.FC<SappyLogoProps> = ({
         <span className={`font-sans font-bold uppercase text-white leading-none ${wordmarkTitleSize}`}>
           SAPPY
         </span>
-        {showSubtitle ? (
+        {showSubtitle && (
           <span className="font-serif lowercase text-[11px] text-forest-300 leading-tight mt-0.5">
-            stationery &amp; printing.
-          </span>
-        ) : (
-          <span className="font-serif lowercase text-[10px] text-charcoal-400 leading-tight mt-0.5">
             stationery &amp; printing.
           </span>
         )}

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Package,
   Plus,
@@ -8,6 +8,13 @@ import {
   Trash2,
   X,
   Upload,
+  Download,
+  ChevronDown,
+  FileSpreadsheet,
+  FileText,
+  FileDown,
+  Check,
+  Loader2,
   Sliders,
   ClipboardList,
   Copy,
@@ -16,6 +23,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Product, ProductCategory, StoreConfig } from '../types/pos.ts';
+import {
+  exportInventoryToCsv,
+  exportInventoryToExcel,
+  exportInventoryToPdf,
+} from '../utils/exportHelpers.ts';
 
 const BulkImportModal = React.lazy(() =>
   import('./BulkImportModal.tsx').then((m) => ({ default: m.BulkImportModal }))
@@ -72,6 +84,32 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   const [isPurchaseOrderOpen, setIsPurchaseOrderOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [copiedPo, setCopiedPo] = useState(false);
+
+  // Download Inventory Menu State
+  const [isDownloadMenuOpen, setIsDownloadMenuOpen] = useState(false);
+  const [downloadScope, setDownloadScope] = useState<'full' | 'filtered'>('full');
+  const [isExporting, setIsExporting] = useState<'xlsx' | 'csv' | 'pdf' | null>(null);
+  const [exportSuccessLabel, setExportSuccessLabel] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const downloadMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isDownloadMenuOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (downloadMenuRef.current && !downloadMenuRef.current.contains(event.target as Node)) {
+        setIsDownloadMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsDownloadMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isDownloadMenuOpen]);
 
   // Form State
   const [formSku, setFormSku] = useState('');
@@ -251,20 +289,58 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     setTimeout(() => setCopiedPo(false), 2500);
   };
 
+  // Determine whether any table filter is active
+  const isFiltered = filteredProducts.length < products.length;
+
+  // Export Inventory (Excel, CSV, or PDF)
+  const handleDownloadInventory = async (format: 'xlsx' | 'csv' | 'pdf') => {
+    const scope: 'full' | 'filtered' = isFiltered ? downloadScope : 'full';
+    const targetProducts = scope === 'filtered' ? filteredProducts : products;
+    if (targetProducts.length === 0 || isExporting) return;
+
+    setExportError(null);
+    setIsExporting(format);
+
+    try {
+      const params = {
+        products: targetProducts,
+        config,
+        scope,
+        thresholdMode,
+        globalThreshold,
+      };
+      if (format === 'xlsx') {
+        await exportInventoryToExcel(params);
+      } else if (format === 'csv') {
+        exportInventoryToCsv(params);
+      } else {
+        await exportInventoryToPdf(params);
+      }
+      setIsDownloadMenuOpen(false);
+      setExportSuccessLabel(format.toUpperCase());
+      setTimeout(() => setExportSuccessLabel(null), 2500);
+    } catch (err) {
+      console.error('Inventory export failed:', err);
+      setExportError('Failed to generate inventory file. Please try again.');
+    } finally {
+      setIsExporting(null);
+    }
+  };
+
   return (
     <div className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-6">
       
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-xl font-bold tracking-tight text-white">
               Stationery Inventory & Stock Control
             </h1>
             {reorderCount > 0 && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-amber-950 text-amber-300 border border-amber-600/70 shadow-xs">
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
-                <span>{reorderCount} Below Reorder Threshold</span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-amber-950 text-amber-300 border border-amber-600/70 shadow-xs whitespace-nowrap shrink-0">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>{reorderCount} Below Reorder</span>
               </span>
             )}
           </div>
@@ -273,15 +349,15 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start md:self-auto flex-wrap">
+        <div className="relative flex items-center gap-2 self-start xl:self-auto flex-wrap xl:flex-nowrap shrink-0 w-full sm:w-auto">
           {reorderCount > 0 && (
             <button
               type="button"
               onClick={() => setIsPurchaseOrderOpen(true)}
-              className="px-3 py-2 bg-amber-950/80 hover:bg-amber-900 text-amber-200 text-xs font-bold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer border border-amber-600/70 active:scale-95 shadow-sm"
+              className="px-3 py-2 bg-amber-950/80 hover:bg-amber-900 text-amber-200 text-xs font-bold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer border border-amber-600/70 active:scale-95 shadow-sm whitespace-nowrap shrink-0"
               title="View purchase order replenishment summary"
             >
-              <ClipboardList className="w-4 h-4 text-amber-400" />
+              <ClipboardList className="w-4 h-4 text-amber-400 shrink-0" />
               <span>Purchase Order ({reorderCount})</span>
             </button>
           )}
@@ -290,31 +366,169 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
             <button
               type="button"
               onClick={onLoadStarterPack}
-              className="px-3.5 py-2 bg-forest-800 hover:bg-forest-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition-transform active:scale-95 cursor-pointer border border-forest-600/70 shadow-sm"
+              className="px-3.5 py-2 bg-forest-800 hover:bg-forest-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition-transform active:scale-95 cursor-pointer border border-forest-600/70 shadow-sm whitespace-nowrap shrink-0"
               title="Load 16 authentic stationery products"
             >
-              <Sparkles className="w-4 h-4 text-forest-300" />
+              <Sparkles className="w-4 h-4 text-forest-300 shrink-0" />
               <span>Load 16 Starter Products</span>
             </button>
           )}
 
+          {/* Download Inventory Dropdown */}
+          <div className="sm:relative shrink-0" ref={downloadMenuRef}>
+            <button
+              type="button"
+              disabled={products.length === 0 || isExporting !== null}
+              onClick={() => {
+                setExportError(null);
+                setIsDownloadMenuOpen((prev) => !prev);
+              }}
+              aria-haspopup="menu"
+              aria-expanded={isDownloadMenuOpen}
+              className="px-3 py-2 bg-charcoal-900 hover:bg-charcoal-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer border border-charcoal-700 active:scale-95 shadow-2xs whitespace-nowrap"
+              title="Download full inventory catalog as Excel, CSV, or PDF"
+            >
+              {isExporting ? (
+                <Loader2 className="w-4 h-4 text-forest-400 animate-spin shrink-0" />
+              ) : exportSuccessLabel ? (
+                <Check className="w-4 h-4 text-forest-400 shrink-0" />
+              ) : (
+                <Download className="w-4 h-4 text-forest-400 shrink-0" />
+              )}
+              <span>
+                {exportSuccessLabel ? `Saved ${exportSuccessLabel}` : 'Download'}
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-charcoal-400 transition-transform shrink-0 ${
+                  isDownloadMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {isDownloadMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Download inventory options"
+                className="absolute left-0 right-0 sm:left-auto sm:right-0 mt-2 sm:w-72 bg-charcoal-900 border border-charcoal-700 rounded-2xl shadow-2xl shadow-black/60 z-50 overflow-hidden"
+              >
+                <div className="px-3.5 py-2.5 bg-charcoal-950/90 border-b border-charcoal-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-white">Download Inventory</p>
+                    <span className="text-[10px] font-mono font-semibold text-forest-400">
+                      {(isFiltered && downloadScope === 'filtered'
+                        ? filteredProducts.length
+                        : products.length)}{' '}
+                      SKUs
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-charcoal-400 mt-0.5">
+                    Includes SKU, barcode, stock, reorder min, cost, price & margin
+                  </p>
+
+                  {isFiltered && (
+                    <div className="mt-2.5 grid grid-cols-2 p-0.5 bg-charcoal-900 rounded-lg border border-charcoal-800 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setDownloadScope('full')}
+                        className={`py-1 rounded-md transition-colors cursor-pointer ${
+                          downloadScope === 'full'
+                            ? 'bg-forest-800 text-white font-bold'
+                            : 'text-charcoal-400 hover:text-white'
+                        }`}
+                      >
+                        Full ({products.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDownloadScope('filtered')}
+                        className={`py-1 rounded-md transition-colors cursor-pointer ${
+                          downloadScope === 'filtered'
+                            ? 'bg-forest-800 text-white font-bold'
+                            : 'text-charcoal-400 hover:text-white'
+                        }`}
+                      >
+                        Filtered ({filteredProducts.length})
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-1.5 space-y-0.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={isExporting !== null}
+                    onClick={() => handleDownloadInventory('xlsx')}
+                    className="w-full px-3 py-2.5 rounded-xl hover:bg-charcoal-800 flex items-center gap-3 text-left transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <span className="w-8 h-8 rounded-lg bg-forest-950 border border-forest-700/60 flex items-center justify-center shrink-0">
+                      <FileSpreadsheet className="w-4 h-4 text-forest-400" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-white">Excel Workbook (.xlsx)</p>
+                      <p className="text-[11px] text-charcoal-400">Catalog sheet + valuation summary</p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={isExporting !== null}
+                    onClick={() => handleDownloadInventory('csv')}
+                    className="w-full px-3 py-2.5 rounded-xl hover:bg-charcoal-800 flex items-center gap-3 text-left transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <span className="w-8 h-8 rounded-lg bg-sky-950 border border-sky-700/60 flex items-center justify-center shrink-0">
+                      <FileDown className="w-4 h-4 text-sky-400" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-white">CSV Spreadsheet (.csv)</p>
+                      <p className="text-[11px] text-charcoal-400">Universal UTF-8 format</p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={isExporting !== null}
+                    onClick={() => handleDownloadInventory('pdf')}
+                    className="w-full px-3 py-2.5 rounded-xl hover:bg-charcoal-800 flex items-center gap-3 text-left transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <span className="w-8 h-8 rounded-lg bg-amber-950 border border-amber-700/60 flex items-center justify-center shrink-0">
+                      <FileText className="w-4 h-4 text-amber-400" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-white">Printable PDF (.pdf)</p>
+                      <p className="text-[11px] text-charcoal-400">Landscape catalog with KPIs</p>
+                    </div>
+                  </button>
+                </div>
+
+                {exportError && (
+                  <p className="px-3.5 py-2 text-[11px] text-rose-300 bg-rose-950/60 border-t border-rose-800/60">
+                    {exportError}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() => setIsBulkImportOpen(true)}
-            className="px-3.5 py-2 bg-charcoal-900 hover:bg-charcoal-800 text-white text-xs font-semibold rounded-xl flex items-center gap-2 transition-colors cursor-pointer border border-charcoal-700 active:scale-95 shadow-2xs"
+            className="px-3 py-2 bg-charcoal-900 hover:bg-charcoal-800 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer border border-charcoal-700 active:scale-95 shadow-2xs whitespace-nowrap shrink-0"
             title="Import products in bulk via Excel or PDF"
           >
-            <Upload className="w-4 h-4 text-forest-400" />
-            <span>Bulk Import Items</span>
+            <Upload className="w-4 h-4 text-forest-400 shrink-0" />
+            <span>Bulk Import</span>
           </button>
 
           <button
             type="button"
             onClick={handleOpenAdd}
-            className="px-4 py-2 bg-forest-700 hover:bg-forest-600 text-white text-xs font-semibold rounded-xl flex items-center gap-2 transition-colors cursor-pointer shadow-2xs active:scale-95 border border-forest-600/50"
+            className="px-3.5 py-2 bg-forest-700 hover:bg-forest-600 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs active:scale-95 border border-forest-600/50 whitespace-nowrap shrink-0"
           >
-            <Plus className="w-4 h-4 text-forest-200" />
-            <span>Add New Product</span>
+            <Plus className="w-4 h-4 text-forest-200 shrink-0" />
+            <span>Add Product</span>
           </button>
         </div>
       </div>

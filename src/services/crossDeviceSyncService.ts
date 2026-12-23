@@ -7,6 +7,10 @@ import {
   encodeCustomerNotesWithMeta,
   encodeSaleNotesWithReturnMetadata,
 } from '../utils/syncMetadataCodec.ts';
+import {
+  isTimestampNewer,
+  shouldIgnoreBroadcastMessage,
+} from '../utils/dateUtils.ts';
 
 export type SyncStatusType = 'synced' | 'syncing' | 'offline' | 'error';
 export type SyncModeType = 'server' | 'supabase' | 'local';
@@ -111,6 +115,9 @@ class CrossDeviceSyncService {
         try {
           this.broadcastChannel = new BroadcastChannel('sappy_pos_sync_channel');
           this.broadcastChannel.onmessage = (event: MessageEvent) => {
+            if (shouldIgnoreBroadcastMessage(event.data?.senderId, this.instanceId)) {
+              return;
+            }
             if (event.data?.type === 'FORCE_RESET') {
               if (event.data.resetEpoch) {
                 this.setClientResetEpoch(Number(event.data.resetEpoch));
@@ -137,14 +144,21 @@ class CrossDeviceSyncService {
               this.applyAutoSyncMode(incomingMode, false);
               return;
             }
+            if (event.data?.type === 'CREDENTIALS_UPDATED') {
+              if (this.isResetting) return;
+              if (this.autoSyncMode === 'live') {
+                this.triggerActionSync(250);
+              }
+              return;
+            }
             if (event.data?.type === 'DATA_UPDATED') {
               if (this.isResetting) return;
               if (this.onDataChangedCallback) {
                 this.onDataChangedCallback();
               }
-              // Only trigger network sync in Live Sync mode
-              if (this.autoSyncMode === 'live') {
-                this.syncNow();
+              // Only refresh from network in Live Sync mode when not already syncing
+              if (this.autoSyncMode === 'live' && !this.isSyncing) {
+                this.triggerActionSync(250);
               }
             }
           };
@@ -224,11 +238,14 @@ class CrossDeviceSyncService {
       }
     }
 
-    if (broadcast && typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+    if (broadcast && this.broadcastChannel) {
       try {
-        const bc = new BroadcastChannel('sappy_pos_sync_channel');
-        bc.postMessage({ type: 'SYNC_MODE_CHANGED', autoSyncMode: mode, timestamp: Date.now() });
-        bc.close();
+        this.broadcastChannel.postMessage({
+          type: 'SYNC_MODE_CHANGED',
+          autoSyncMode: mode,
+          senderId: this.instanceId,
+          timestamp: Date.now(),
+        });
       } catch {}
     }
   }
@@ -348,21 +365,26 @@ class CrossDeviceSyncService {
 
   public broadcastLocalChange() {
     if (this.isResetting) return;
-    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+    if (this.broadcastChannel) {
       try {
-        const bc = new BroadcastChannel('sappy_pos_sync_channel');
-        bc.postMessage({ type: 'DATA_UPDATED', timestamp: Date.now() });
-        bc.close();
+        this.broadcastChannel.postMessage({
+          type: 'DATA_UPDATED',
+          senderId: this.instanceId,
+          timestamp: Date.now(),
+        });
       } catch {}
     }
   }
 
   public broadcastForceReset(resetEpoch?: number) {
-    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+    if (this.broadcastChannel) {
       try {
-        const bc = new BroadcastChannel('sappy_pos_sync_channel');
-        bc.postMessage({ type: 'FORCE_RESET', resetEpoch, timestamp: Date.now() });
-        bc.close();
+        this.broadcastChannel.postMessage({
+          type: 'FORCE_RESET',
+          resetEpoch,
+          senderId: this.instanceId,
+          timestamp: Date.now(),
+        });
       } catch {}
     }
   }
@@ -589,9 +611,11 @@ class CrossDeviceSyncService {
     }
 
     if (this.isSyncing && this.activeSyncPromise) {
-      this.syncQueued = true;
-      if (options?.isNewSetup) {
-        this.queuedIsNewSetup = true;
+      if (options?.isNewSetup || this.hasPendingLocalMutation) {
+        this.syncQueued = true;
+        if (options?.isNewSetup) {
+          this.queuedIsNewSetup = true;
+        }
       }
       return this.activeSyncPromise;
     }
@@ -725,7 +749,7 @@ class CrossDeviceSyncService {
             if (this.onDataChangedCallback) {
               this.onDataChangedCallback();
             }
-            if (!isResetState) {
+            if (!isResetState && didMutateLocally) {
               this.broadcastLocalChange();
             }
 
@@ -1077,7 +1101,7 @@ class CrossDeviceSyncService {
                   return (
                     Number(rp.stock_level || 0) !== Number(p.stockLevel || 0) ||
                     Number(rp.selling_price || 0) !== Number(p.sellingPrice || 0) ||
-                    (p.updatedAt || '') > (rp.updated_at || '')
+                    isTimestampNewer(p.updatedAt, rp.updated_at)
                   );
                 })));
 
@@ -1096,7 +1120,7 @@ class CrossDeviceSyncService {
                   return (
                     Number(rc.creditBalance || 0) !== Number(c.creditBalance || 0) ||
                     Number(rc.totalPurchased || 0) !== Number(c.totalPurchased || 0) ||
-                    (c.updatedAt || '') > (rc.updatedAt || '')
+                    isTimestampNewer(c.updatedAt, rc.updatedAt)
                   );
                 })));
 
@@ -1134,7 +1158,7 @@ class CrossDeviceSyncService {
               (didMutateLocally ||
                 currentUsers.some((u) => {
                   const ru = remoteUserMap.get(u.id);
-                  return !ru || (u.updatedAt || '') > (ru.updatedAt || '');
+                  return !ru || isTimestampNewer(u.updatedAt, ru.updatedAt);
                 })));
 
           const writeTasks: Array<Promise<void>> = [];
@@ -1354,8 +1378,8 @@ class CrossDeviceSyncService {
 
           this.lastSupabaseSyncCompletedAt = Date.now();
 
-          // If Express also synced in Step 1, mirror the merged post-Supabase state back to Express immediately
-          if (expressSyncedOk && expressSyncUrl && !this.isResetting && !options?.isNewSetup) {
+          // If Express also synced in Step 1, only mirror back when Supabase actually had writes or merged newer rows
+          if (expressSyncedOk && expressSyncUrl && !this.isResetting && !options?.isNewSetup && writeTasks.length > 0) {
             try {
               const mirrorController = new AbortController();
               const mirrorTimeout = setTimeout(() => mirrorController.abort(), 2000);
@@ -1394,7 +1418,9 @@ class CrossDeviceSyncService {
           if (this.onDataChangedCallback) {
             this.onDataChangedCallback();
           }
-          this.broadcastLocalChange();
+          if (didMutateLocally || writeTasks.length > 0) {
+            this.broadcastLocalChange();
+          }
           return finishSync(true);
         } catch (supabaseErr: any) {
           console.warn('Supabase sync warning:', supabaseErr?.message || supabaseErr);

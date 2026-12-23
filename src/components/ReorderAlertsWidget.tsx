@@ -684,7 +684,7 @@ export const ReorderAlertsWidget: React.FC<ReorderAlertsWidgetProps> = ({
                           ) : (
                             <>
                               <Plus className="w-3 h-3" />
-                              <span>+{suggestedQty}</span>
+                              <span>{suggestedQty}</span>
                             </>
                           )}
                         </button>

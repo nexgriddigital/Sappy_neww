@@ -10,6 +10,7 @@ const envAnonKey = (((import.meta as any).env?.VITE_SUPABASE_ANON_KEY || (import
 
 // Stored client singleton (instantiated lazily on first async use)
 let activeClient: SupabaseClient | null = null;
+let activeClientPromise: Promise<SupabaseClient | null> | null = null;
 let activeClientUrl = '';
 let activeClientKey = '';
 let activeUrl = envUrl || DEFAULT_SUPABASE_URL;
@@ -53,21 +54,38 @@ export async function getSupabase(): Promise<SupabaseClient | null> {
   if (activeClient && activeClientUrl === activeUrl && activeClientKey === activeAnonKey) {
     return activeClient;
   }
-  try {
-    const { createClient } = await import('@supabase/supabase-js');
-    activeClient = createClient(activeUrl, activeAnonKey, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-      },
-    });
-    activeClientUrl = activeUrl;
-    activeClientKey = activeAnonKey;
-    return activeClient;
-  } catch (err) {
-    console.warn('Could not initialize Supabase client:', err);
-    return null;
+  if (activeClientPromise && activeClientUrl === activeUrl && activeClientKey === activeAnonKey) {
+    return activeClientPromise;
   }
+
+  const targetUrl = activeUrl;
+  const targetKey = activeAnonKey;
+  activeClientUrl = targetUrl;
+  activeClientKey = targetKey;
+
+  activeClientPromise = (async () => {
+    try {
+      const { createClient } = await import('@supabase/supabase-js');
+      const client = createClient(targetUrl, targetKey, {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+        },
+      });
+      if (activeUrl === targetUrl && activeAnonKey === targetKey) {
+        activeClient = client;
+        return client;
+      }
+      return null;
+    } catch (err) {
+      console.warn('Could not initialize Supabase client:', err);
+      return null;
+    } finally {
+      activeClientPromise = null;
+    }
+  })();
+
+  return activeClientPromise;
 }
 
 /**
@@ -104,6 +122,7 @@ export function configureSupabase(url: string, anonKey: string): {
   activeUrl = cleanUrl;
   activeAnonKey = cleanKey;
   activeClient = null;
+  activeClientPromise = null;
   activeClientUrl = '';
   activeClientKey = '';
 
@@ -128,7 +147,7 @@ export function configureSupabase(url: string, anonKey: string): {
       if ('BroadcastChannel' in window) {
         try {
           const bc = new BroadcastChannel('sappy_pos_sync_channel');
-          bc.postMessage({ type: 'DATA_UPDATED', timestamp: Date.now() });
+          bc.postMessage({ type: 'CREDENTIALS_UPDATED', timestamp: Date.now() });
           bc.close();
         } catch {}
       }
@@ -147,6 +166,7 @@ export function resetSupabaseConfig(): void {
   activeUrl = DEFAULT_SUPABASE_URL;
   activeAnonKey = DEFAULT_SUPABASE_ANON_KEY;
   activeClient = null;
+  activeClientPromise = null;
   activeClientUrl = '';
   activeClientKey = '';
   if (typeof window !== 'undefined') {
@@ -164,7 +184,7 @@ export function resetSupabaseConfig(): void {
       if ('BroadcastChannel' in window) {
         try {
           const bc = new BroadcastChannel('sappy_pos_sync_channel');
-          bc.postMessage({ type: 'DATA_UPDATED', timestamp: Date.now() });
+          bc.postMessage({ type: 'CREDENTIALS_UPDATED', timestamp: Date.now() });
           bc.close();
         } catch {}
       }

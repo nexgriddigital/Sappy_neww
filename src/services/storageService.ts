@@ -22,6 +22,7 @@ import {
   getSupabaseCredentials,
   isSupabaseConfigured,
 } from '../lib/supabase.ts';
+import { getNextSequenceNumber } from '../utils/dateUtils.ts';
 
 const STORAGE_KEYS = {
   INITIALIZED: 'sappy_pos_initialized_v2',
@@ -196,16 +197,16 @@ class StorageService {
     }
 
     if (changed) {
-      this.saveStoreConfig(config);
+      this.saveStoreConfig(config, false);
     }
     return config;
   }
 
-  saveStoreConfig(config: StoreConfig): void {
+  saveStoreConfig(config: StoreConfig, notify = true): void {
     if (!config.masterPasscode) {
       config.masterPasscode = DEFAULT_MASTER_PASSCODE;
     }
-    this.set(STORAGE_KEYS.CONFIG, config);
+    this.set(STORAGE_KEYS.CONFIG, config, notify);
 
     if (config.supabaseUrl && config.supabaseAnonKey) {
       try {
@@ -269,7 +270,7 @@ class StorageService {
     if (this.isCleanOrReset()) {
       return [];
     }
-    this.set(STORAGE_KEYS.PRODUCTS, INITIAL_PRODUCTS);
+    this.set(STORAGE_KEYS.PRODUCTS, INITIAL_PRODUCTS, false);
     return INITIAL_PRODUCTS;
   }
 
@@ -355,7 +356,7 @@ class StorageService {
     }
     const deletedIds = new Set(this.getDeletedCustomerIds());
     const initial = INITIAL_CUSTOMERS.filter((c) => !deletedIds.has(c.id) && !c.id.startsWith('__system_'));
-    this.set(STORAGE_KEYS.CUSTOMERS, initial);
+    this.set(STORAGE_KEYS.CUSTOMERS, initial, false);
     return initial;
   }
 
@@ -391,17 +392,21 @@ class StorageService {
     payment: CreditPayment;
     customers: Customer[];
   } {
-    const count = this.getCreditPayments().length + 1;
+    const existingPayments = this.getCreditPayments();
     const prefix = payment.isExternal ? 'RCPT-EXT' : 'RCPT-PAY';
-    const receiptNumber = `${prefix}-${String(count).padStart(4, '0')}`;
+    const nextSeq = getNextSequenceNumber(
+      existingPayments.map((p) => p.receiptNumber),
+      `${prefix}-`
+    );
+    const receiptNumber = `${prefix}-${String(nextSeq).padStart(4, '0')}`;
     const newPayment: CreditPayment = {
       ...payment,
-      id: `pay-${Date.now()}`,
+      id: `pay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       timestamp: payment.timestamp || new Date().toISOString(),
       receiptNumber,
     };
 
-    const payments = [newPayment, ...this.getCreditPayments()];
+    const payments = [newPayment, ...existingPayments];
     this.set(STORAGE_KEYS.PAYMENTS, payments, false);
 
     // Reduce customer's credit balance
@@ -460,20 +465,24 @@ class StorageService {
     if (this.isCleanOrReset()) {
       return [];
     }
-    this.set(STORAGE_KEYS.SALES, INITIAL_SALES);
+    this.set(STORAGE_KEYS.SALES, INITIAL_SALES, false);
     return INITIAL_SALES;
   }
 
   recordSale(saleData: Omit<Sale, 'id' | 'invoiceNumber' | 'timestamp'>): Sale {
     const sales = this.getSales();
-    const count = sales.length + 1;
     const year = new Date().getFullYear();
-    const invoiceNumber = `INV-${year}-${String(count).padStart(4, '0')}`;
+    const invoicePrefix = `INV-${year}-`;
+    const nextSeq = getNextSequenceNumber(
+      sales.map((s) => s.invoiceNumber),
+      invoicePrefix
+    );
+    const invoiceNumber = `${invoicePrefix}${String(nextSeq).padStart(4, '0')}`;
     const nowIso = new Date().toISOString();
 
     const newSale: Sale = {
       ...saleData,
-      id: `sale-${Date.now()}`,
+      id: `sale-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       invoiceNumber,
       timestamp: nowIso,
     };
@@ -647,7 +656,7 @@ class StorageService {
     if (this.isCleanOrReset()) {
       return [];
     }
-    this.set(STORAGE_KEYS.EXPENSES, INITIAL_EXPENSES);
+    this.set(STORAGE_KEYS.EXPENSES, INITIAL_EXPENSES, false);
     return INITIAL_EXPENSES;
   }
 
@@ -655,7 +664,7 @@ class StorageService {
     const expenses = this.getExpenses();
     const newExpense: Expense = {
       ...expenseData,
-      id: `exp-${Date.now()}`,
+      id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       createdAt: new Date().toISOString(),
     };
     const updated = [newExpense, ...expenses];

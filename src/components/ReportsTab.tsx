@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Sale, Expense, CreditPayment, Product, Customer, StoreConfig } from '../types/pos.ts';
 import { exportReportToPdf, exportSheetsToExcel } from '../utils/exportHelpers.ts';
+import { toLocalDateString } from '../utils/dateUtils.ts';
 
 interface ReportsTabProps {
   sales: Sale[];
@@ -49,14 +50,14 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
   const [customStart, setCustomStart] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 30);
-    return d.toISOString().slice(0, 10);
+    return toLocalDateString(d);
   });
-  const [customEnd, setCustomEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [customEnd, setCustomEnd] = useState(() => toLocalDateString());
 
   // Compute start and end dates based on preset
   const { startDate, endDate, rangeLabel } = useMemo(() => {
     const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
+    const todayStr = toLocalDateString(now);
 
     if (rangePreset === 'today') {
       return { startDate: todayStr, endDate: todayStr, rangeLabel: 'Today' };
@@ -64,26 +65,26 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
     if (rangePreset === 'yesterday') {
       const y = new Date(now);
       y.setDate(y.getDate() - 1);
-      const yStr = y.toISOString().slice(0, 10);
+      const yStr = toLocalDateString(y);
       return { startDate: yStr, endDate: yStr, rangeLabel: 'Yesterday' };
     }
     if (rangePreset === 'week') {
       const w = new Date(now);
       w.setDate(w.getDate() - 7);
-      return { startDate: w.toISOString().slice(0, 10), endDate: todayStr, rangeLabel: 'Last 7 Days' };
+      return { startDate: toLocalDateString(w), endDate: todayStr, rangeLabel: 'Last 7 Days' };
     }
     if (rangePreset === 'month') {
       const m = new Date(now.getFullYear(), now.getMonth(), 1);
-      return { startDate: m.toISOString().slice(0, 10), endDate: todayStr, rangeLabel: 'This Month' };
+      return { startDate: toLocalDateString(m), endDate: todayStr, rangeLabel: 'This Month' };
     }
     if (rangePreset === 'quarter') {
       const qMonth = Math.floor(now.getMonth() / 3) * 3;
       const q = new Date(now.getFullYear(), qMonth, 1);
-      return { startDate: q.toISOString().slice(0, 10), endDate: todayStr, rangeLabel: 'This Quarter' };
+      return { startDate: toLocalDateString(q), endDate: todayStr, rangeLabel: 'This Quarter' };
     }
     if (rangePreset === 'year') {
       const yr = new Date(now.getFullYear(), 0, 1);
-      return { startDate: yr.toISOString().slice(0, 10), endDate: todayStr, rangeLabel: 'This Year' };
+      return { startDate: toLocalDateString(yr), endDate: todayStr, rangeLabel: 'This Year' };
     }
     if (rangePreset === 'custom') {
       return {

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { PaymentMethod, Sale, StoreConfig } from '../types/pos.ts';
 import { exportReportToPdf, exportSheetsToExcel } from '../utils/exportHelpers.ts';
+import { toLocalDateString } from '../utils/dateUtils.ts';
 
 interface SalesLedgerTabProps {
   sales: Sale[];
@@ -44,17 +45,17 @@ export const SalesLedgerTab: React.FC<SalesLedgerTabProps> = ({
   // Filter sales
   const filteredSales = useMemo(() => {
     const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
+    const todayStr = toLocalDateString(now);
 
     const yesterday = new Date(now);
     yesterday.setDate(yesterday.getDate() - 1);
-    const yesterdayStr = yesterday.toISOString().slice(0, 10);
+    const yesterdayStr = toLocalDateString(yesterday);
 
     const sevenDaysAgo = new Date(now);
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-    const sevenDaysAgoStr = sevenDaysAgo.toISOString().slice(0, 10);
+    const sevenDaysAgoStr = toLocalDateString(sevenDaysAgo);
 
-    const monthStartStr = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+    const monthStartStr = toLocalDateString(new Date(now.getFullYear(), now.getMonth(), 1));
 
     return sales.filter((sale) => {
       const saleDate = sale.timestamp.slice(0, 10);

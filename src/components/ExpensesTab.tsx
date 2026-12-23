@@ -7,6 +7,7 @@ import {
   X,
 } from 'lucide-react';
 import { Expense, ExpenseCategory, StoreConfig } from '../types/pos.ts';
+import { toLocalDateString, toLocalMonthString } from '../utils/dateUtils.ts';
 
 interface ExpensesTabProps {
   expenses: Expense[];
@@ -38,7 +39,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   // Form State
-  const [formDate, setFormDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [formDate, setFormDate] = useState(() => toLocalDateString());
   const [formCategory, setFormCategory] = useState<ExpenseCategory>('Electricity & Utilities');
   const [formTitle, setFormTitle] = useState('');
   const [formAmount, setFormAmount] = useState('');
@@ -65,7 +66,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   // Aggregate Metrics
   const totalExpenseAmount = expenses.reduce((acc, e) => acc + e.amount, 0);
 
-  const currentMonthStr = new Date().toISOString().slice(0, 7);
+  const currentMonthStr = toLocalMonthString();
   const mtdExpenses = expenses
     .filter((e) => e.date.startsWith(currentMonthStr))
     .reduce((acc, e) => acc + e.amount, 0);

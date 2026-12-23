@@ -62,6 +62,8 @@ export const WelcomeAnimationModal: React.FC<WelcomeAnimationModalProps> = ({
     };
   }, []);
 
+  const hasCompletedRef = useRef(false);
+
   // Auto-advance progress bar (1.2 seconds)
   useEffect(() => {
     const totalDuration = 1200;
@@ -72,15 +74,21 @@ export const WelcomeAnimationModal: React.FC<WelcomeAnimationModalProps> = ({
       setProgress((prev) => {
         if (prev >= 100) {
           clearInterval(timer);
-          onComplete();
           return 100;
         }
-        return prev + increment;
+        return Math.min(100, prev + increment);
       });
     }, intervalTime);
 
     return () => clearInterval(timer);
-  }, [onComplete]);
+  }, []);
+
+  useEffect(() => {
+    if (progress >= 100 && !hasCompletedRef.current) {
+      hasCompletedRef.current = true;
+      onComplete();
+    }
+  }, [progress, onComplete]);
 
   // Keyboard shortcut listener (Enter or Escape to immediately enter terminal)
   useEffect(() => {

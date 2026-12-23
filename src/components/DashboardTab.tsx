@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Sale, Product, Customer, Expense, StoreConfig } from '../types/pos.ts';
 import { ReorderAlertsWidget } from './ReorderAlertsWidget.tsx';
+import { toLocalDateString, toLocalMonthString } from '../utils/dateUtils.ts';
 
 interface DashboardTabProps {
   sales: Sale[];
@@ -43,8 +44,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   onSaveProduct,
 }) => {
   // Current date calculations
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
-  const currentMonthStr = useMemo(() => new Date().toISOString().slice(0, 7), []);
+  const todayStr = useMemo(() => toLocalDateString(), []);
+  const currentMonthStr = useMemo(() => toLocalMonthString(), []);
 
   // Filter today's transactions (excluding returns)
   const todaySales = useMemo(() => sales.filter((s) => !s.isReturned && s.timestamp.startsWith(todayStr)), [sales, todayStr]);
@@ -95,12 +96,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 relative z-10">
           <div>
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold font-mono tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-forest-800/80 text-forest-200 border border-forest-600/40">
-                <span className="w-1.5 h-1.5 rounded-full bg-forest-400 animate-pulse" />
+            <div className="flex flex-wrap items-center gap-2 mb-1.5">
+              <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold font-mono tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-forest-800/80 text-forest-200 border border-forest-600/40 whitespace-nowrap shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-forest-400 animate-pulse shrink-0" />
                 Store Management Hub
               </span>
-              <span className="text-xs text-forest-300 font-mono">
+              <span className="text-xs text-forest-300 font-mono whitespace-nowrap">
                 {new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
               </span>
             </div>
@@ -132,34 +133,34 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       </div>
 
       {/* KPI Stats Grid - Highlighted in Forest Green & Charcoal */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         
         {/* Today's Sales */}
-        <div className="bg-charcoal-900 p-4 sm:p-5 rounded-2xl border border-charcoal-800 shadow-md">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-charcoal-400">Today&apos;s Revenue</span>
-            <span className="w-8 h-8 rounded-lg bg-forest-950 border border-forest-700/60 flex items-center justify-center text-forest-400">
-              <DollarSign className="w-4 h-4" />
+        <div className="bg-charcoal-900 p-3.5 sm:p-5 rounded-2xl border border-charcoal-800 shadow-md">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-semibold text-charcoal-400 leading-tight">Today&apos;s Revenue</span>
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-forest-950 border border-forest-700/60 flex items-center justify-center text-forest-400 shrink-0">
+              <DollarSign className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </span>
           </div>
-          <p className="text-2xl font-black font-mono text-white mt-2">
+          <p className="text-xl sm:text-2xl font-black font-mono text-white mt-2">
             {config.currencySymbol}{todayRevenue.toFixed(2)}
           </p>
           <div className="flex items-center gap-1.5 mt-2 text-[11px] text-forest-400 font-medium">
-            <TrendingUp className="w-3.5 h-3.5" />
+            <TrendingUp className="w-3.5 h-3.5 shrink-0" />
             <span>{todaySales.length} sale{todaySales.length === 1 ? '' : 's'} recorded today</span>
           </div>
         </div>
 
         {/* Today's Net Profit */}
-        <div className="bg-charcoal-900 p-4 sm:p-5 rounded-2xl border border-charcoal-800 shadow-md">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-charcoal-400">Today&apos;s Net Profit</span>
-            <span className="w-8 h-8 rounded-lg bg-forest-900/80 border border-forest-600 flex items-center justify-center text-forest-300">
-              <TrendingUp className="w-4 h-4" />
+        <div className="bg-charcoal-900 p-3.5 sm:p-5 rounded-2xl border border-charcoal-800 shadow-md">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-semibold text-charcoal-400 leading-tight">Today&apos;s Net Profit</span>
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-forest-900/80 border border-forest-600 flex items-center justify-center text-forest-300 shrink-0">
+              <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </span>
           </div>
-          <p className={`text-2xl font-black font-mono mt-2 ${todayNetProfit >= 0 ? 'text-forest-400' : 'text-rose-400'}`}>
+          <p className={`text-xl sm:text-2xl font-black font-mono mt-2 ${todayNetProfit >= 0 ? 'text-forest-400' : 'text-rose-400'}`}>
             {config.currencySymbol}{todayNetProfit.toFixed(2)}
           </p>
           <p className="text-[11px] text-charcoal-400 mt-2 font-mono">
@@ -168,14 +169,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         </div>
 
         {/* Month-to-Date Revenue */}
-        <div className="bg-charcoal-900 p-4 sm:p-5 rounded-2xl border border-charcoal-800 shadow-md">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-charcoal-400">Month-to-Date Net</span>
-            <span className="w-8 h-8 rounded-lg bg-forest-950 border border-forest-700/60 flex items-center justify-center text-forest-400">
-              <Calendar className="w-4 h-4" />
+        <div className="bg-charcoal-900 p-3.5 sm:p-5 rounded-2xl border border-charcoal-800 shadow-md">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-semibold text-charcoal-400 leading-tight">Month-to-Date Net</span>
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-forest-950 border border-forest-700/60 flex items-center justify-center text-forest-400 shrink-0">
+              <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </span>
           </div>
-          <p className="text-2xl font-black font-mono text-white mt-2">
+          <p className="text-xl sm:text-2xl font-black font-mono text-white mt-2">
             {config.currencySymbol}{mtdNetProfit.toFixed(2)}
           </p>
           <p className="text-[11px] text-forest-300 mt-2 font-mono">
@@ -184,14 +185,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         </div>
 
         {/* Customer Credit Outstanding */}
-        <div className="bg-charcoal-900 p-4 sm:p-5 rounded-2xl border border-charcoal-800 shadow-md">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-charcoal-400">Credit Debt Active</span>
-            <span className="w-8 h-8 rounded-lg bg-amber-950/80 border border-amber-700/60 flex items-center justify-center text-amber-400">
-              <Users className="w-4 h-4" />
+        <div className="bg-charcoal-900 p-3.5 sm:p-5 rounded-2xl border border-charcoal-800 shadow-md">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-semibold text-charcoal-400 leading-tight">Credit Debt Active</span>
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-950/80 border border-amber-700/60 flex items-center justify-center text-amber-400 shrink-0">
+              <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </span>
           </div>
-          <p className="text-2xl font-black font-mono text-amber-400 mt-2">
+          <p className="text-xl sm:text-2xl font-black font-mono text-amber-400 mt-2">
             {config.currencySymbol}{totalCreditDebtOutstanding.toFixed(2)}
           </p>
           <div className="flex items-center justify-between mt-2 text-[11px]">

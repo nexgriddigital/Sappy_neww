@@ -1,5 +1,11 @@
-import { StoreConfig } from '../types/pos.ts';
+import { Product, StoreConfig } from '../types/pos.ts';
 import { storageService } from '../services/storageService.ts';
+import {
+  buildInventoryExportData,
+  buildInventoryFilename,
+  InventoryExportOptions,
+  serializeInventoryCsv,
+} from './inventoryExport.ts';
 
 export type CellValue = string | number | boolean | null | undefined;
 
@@ -581,3 +587,124 @@ export async function restoreStoreBackupFromFile(file: File): Promise<boolean> {
   const text = await file.text();
   return storageService.importBackup(text);
 }
+
+export interface FullInventoryExportParams extends InventoryExportOptions {
+  products: Product[];
+  config?: StoreConfig;
+  scope?: 'full' | 'filtered';
+}
+
+/**
+ * Exports the complete (or filtered) inventory catalog to a multi-sheet Excel workbook (.xlsx)
+ * with a valuation KPI Summary sheet and full product table.
+ */
+export async function exportInventoryToExcel(params: FullInventoryExportParams): Promise<void> {
+  const { products, config, scope = 'full', thresholdMode, globalThreshold } = params;
+  const dataset = buildInventoryExportData(products, { thresholdMode, globalThreshold });
+  const cur = (config?.currencySymbol || 'Br').trim();
+  const scopeLabel = scope === 'filtered' ? 'Filtered_Inventory' : 'Full_Inventory';
+  const filename = buildInventoryFilename(config?.storeName, scopeLabel, 'xlsx');
+
+  const summaryRows: CellValue[][] = [
+    ['Store Name', config?.storeName || 'Sappy Stationary'],
+    ['Export Scope', scope === 'filtered' ? 'Filtered Inventory View' : 'Full Inventory Catalog'],
+    ['Export Date', new Date().toLocaleString()],
+    ['Currency', cur],
+    ['Reorder Rule', thresholdMode === 'global' ? `Custom Threshold (<= ${globalThreshold ?? 10})` : 'Item-Specific Threshold'],
+    ['Total SKUs', dataset.summary.totalSkus],
+    ['Total Units in Stock', dataset.summary.totalUnits],
+    ['Total Wholesale Value (COGS)', dataset.summary.totalWholesaleValue],
+    ['Total Retail Value', dataset.summary.totalRetailValue],
+    ['Potential Retail Margin', dataset.summary.potentialProfit],
+    ['Average Margin %', `${dataset.summary.marginPercent.toFixed(1)}%`],
+    ['Items Below Reorder Threshold', dataset.summary.belowReorderCount],
+    ['Out of Stock Items', dataset.summary.outOfStockCount],
+  ];
+
+  await exportSheetsToExcel(filename, [
+    {
+      sheetName: 'Inventory_Catalog',
+      headers: dataset.headers,
+      rows: dataset.matrix,
+    },
+    {
+      sheetName: 'Summary',
+      headers: ['Metric', 'Value'],
+      rows: summaryRows,
+    },
+  ]);
+}
+
+/**
+ * Exports the complete (or filtered) inventory catalog to a UTF-8 CSV file (.csv)
+ * compatible with Excel, Google Sheets, and external POS tools.
+ */
+export function exportInventoryToCsv(params: FullInventoryExportParams): void {
+  const { products, config, scope = 'full', thresholdMode, globalThreshold } = params;
+  const dataset = buildInventoryExportData(products, { thresholdMode, globalThreshold });
+  const csv = serializeInventoryCsv(dataset.headers, dataset.matrix);
+  const scopeLabel = scope === 'filtered' ? 'Filtered_Inventory' : 'Full_Inventory';
+  const filename = buildInventoryFilename(config?.storeName, scopeLabel, 'csv');
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Exports every product in the complete (or filtered) inventory catalog to a
+ * printable landscape A4 PDF report (.pdf) with executive valuation KPIs.
+ */
+export async function exportInventoryToPdf(params: FullInventoryExportParams): Promise<void> {
+  const { products, config, scope = 'full', thresholdMode, globalThreshold } = params;
+  const dataset = buildInventoryExportData(products, { thresholdMode, globalThreshold });
+  const cur = (config?.currencySymbol || 'Br').trim() + ' ';
+  const scopeLabel = scope === 'filtered' ? 'Filtered_Inventory' : 'Full_Inventory';
+  const filename = buildInventoryFilename(config?.storeName, scopeLabel, 'pdf');
+
+  await exportReportToPdf({
+    filename,
+    title: scope === 'filtered' ? 'Filtered Inventory Catalog' : 'Full Inventory Catalog',
+    subtitle: `${dataset.summary.totalSkus} SKUs · ${dataset.summary.totalUnits} total units · ${
+      thresholdMode === 'global' ? `Reorder rule: <= ${globalThreshold ?? 10}` : 'Reorder rule: Item-specific minimums'
+    }`,
+    storeConfig: config,
+    orientation: 'landscape',
+    summaryPairs: [
+      { label: 'Total SKUs', value: `${dataset.summary.totalSkus} products` },
+      { label: 'Total Units', value: `${dataset.summary.totalUnits} units` },
+      { label: 'Retail Valuation', value: `${cur}${dataset.summary.totalRetailValue.toFixed(2)}` },
+      { label: 'Wholesale Cost', value: `${cur}${dataset.summary.totalWholesaleValue.toFixed(2)}` },
+      { label: 'Potential Margin', value: `${cur}${dataset.summary.potentialProfit.toFixed(2)} (${dataset.summary.marginPercent.toFixed(1)}%)` },
+      { label: 'Below Reorder', value: `${dataset.summary.belowReorderCount} items` },
+      { label: 'Out of Stock', value: `${dataset.summary.outOfStockCount} items` },
+      { label: 'Export Scope', value: scope === 'filtered' ? 'Filtered View' : 'Full Catalog' },
+    ],
+    sections: [
+      {
+        title: `Complete Product Listing (${dataset.rows.length} items)`,
+        headers: ['SKU', 'Barcode', 'Product Name', 'Category', 'Stock', 'Min', 'Status', 'Cost', 'Price', 'Margin %'],
+        columnAlignments: ['left', 'left', 'left', 'left', 'right', 'right', 'center', 'right', 'right', 'right'],
+        rows: dataset.rows.map((r) => [
+          r.sku,
+          r.barcode || '-',
+          r.name,
+          r.category,
+          `${r.stockLevel} ${r.unit}`,
+          r.reorderThreshold,
+          r.status,
+          `${cur}${r.costPrice.toFixed(2)}`,
+          `${cur}${r.sellingPrice.toFixed(2)}`,
+          `${r.marginPercent.toFixed(1)}%`,
+        ]),
+      },
+    ],
+  });
+}
+
