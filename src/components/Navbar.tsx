@@ -381,7 +381,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
           <div className="max-w-[1400px] mx-auto px-3 sm:px-4">
             <nav
               aria-label="Primary modules"
-              className="flex items-center gap-1 py-1.5"
+              className="flex items-center justify-center gap-1 py-1.5"
             >
               <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
                 {DESKTOP_PRIMARY_ITEMS.map((item) => {
