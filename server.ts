@@ -10,6 +10,7 @@ import {
   decodeSaleFromRemoteRow,
   encodeCustomerNotesWithMeta,
   encodeSaleNotesWithReturnMetadata,
+  mergeStaffUsersWithRegistry,
 } from './src/utils/syncMetadataCodec.ts';
 
 dotenv.config();
@@ -316,7 +317,10 @@ function normalizeAndDedupeUsers(users: any[]): any[] {
         ...preferred,
         id: existing.id || preferred.id,
         pinCode: preferred.pinCode !== undefined ? preferred.pinCode : fallback.pinCode,
-        password: preferred.password !== undefined ? preferred.password : fallback.password,
+        password:
+          typeof preferred.password === 'string' && preferred.password.length > 0
+            ? preferred.password
+            : fallback.password,
       });
     }
   }
@@ -624,9 +628,19 @@ async function reconcileSupabaseResetTombstone(
             }));
           }
         }
+        let staffRegistryUsers: any[] = [];
         if (custRes.status === 'fulfilled' && custRes.value.ok) {
           const custs = (await custRes.value.json()) as any[];
           if (Array.isArray(custs)) {
+            const staffRegRecord = custs.find((c) => c.id === '__system_staff_registry__');
+            if (staffRegRecord && typeof staffRegRecord.notes === 'string') {
+              try {
+                const parsedStaff = JSON.parse(staffRegRecord.notes);
+                if (Array.isArray(parsedStaff)) {
+                  staffRegistryUsers = parsedStaff;
+                }
+              } catch {}
+            }
             serverState.customers = custs
               .filter((c) => c.id && !String(c.id).startsWith('__system_'))
               .map((c) => decodeCustomerFromRemoteRow(c));
@@ -671,25 +685,36 @@ async function reconcileSupabaseResetTombstone(
             }));
           }
         }
+        let remoteTableUsers: any[] = [];
+        let userTableSucceeded = false;
         if (userRes.status === 'fulfilled' && userRes.value.ok) {
           const usrs = (await userRes.value.json()) as any[];
           if (Array.isArray(usrs)) {
-            serverState.users = normalizeAndDedupeUsers(
-              usrs.map((u) => ({
-                id: u.id,
-                email: u.email,
-                fullName: u.full_name || u.fullName || String(u.email || '').split('@')[0],
-                role: u.role || 'owner',
-                storeName: u.store_name || u.storeName || 'Sappy Stationary',
-                phone: u.phone || undefined,
-                pinCode: u.pin_code || u.pinCode || undefined,
-                status: u.status || 'active',
-                createdAt: u.created_at || u.createdAt || new Date().toISOString(),
-                updatedAt: u.updated_at || u.updatedAt || undefined,
-                notes: u.notes || undefined,
-              }))
-            );
+            userTableSucceeded = true;
+            remoteTableUsers = usrs.map((u) => ({
+              id: u.id,
+              email: u.email,
+              fullName: u.full_name || u.fullName || String(u.email || '').split('@')[0],
+              role: u.role || 'owner',
+              storeName: u.store_name || u.storeName || 'Sappy Stationary',
+              phone: u.phone || undefined,
+              pinCode: u.pin_code || u.pinCode || undefined,
+              password: typeof u.password === 'string' && u.password.length > 0 ? u.password : undefined,
+              status: u.status || 'active',
+              createdAt: u.created_at || u.createdAt || new Date().toISOString(),
+              updatedAt: u.updated_at || u.updatedAt || undefined,
+              notes: u.notes || undefined,
+            }));
           }
+        }
+        if (userTableSucceeded || staffRegistryUsers.length > 0) {
+          const mergedRemoteUsers = userTableSucceeded
+            ? mergeStaffUsersWithRegistry(remoteTableUsers, staffRegistryUsers)
+            : staffRegistryUsers;
+          serverState.users = normalizeAndDedupeUsers([
+            ...(serverState.users || []),
+            ...mergedRemoteUsers,
+          ]);
         }
       } catch {}
     }

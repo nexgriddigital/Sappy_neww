@@ -1,3 +1,5 @@
+import { isTimestampNewer, parseTimestampMs } from './dateUtils.ts';
+
 export interface EncodedSaleReturnMeta {
   r: boolean;
   at?: string;
@@ -148,3 +150,104 @@ export function decodeCustomerFromRemoteRow(c: any): any {
     updatedAt: (c.updated_at ?? c.updatedAt ?? parsedUpdatedAt) || undefined,
   };
 }
+
+function normalizeEmailKey(email?: string | null): string {
+  return typeof email === 'string' ? email.trim().toLowerCase() : '';
+}
+
+function pickNonEmptyString(primary?: unknown, fallback?: unknown): string | undefined {
+  if (typeof primary === 'string' && primary.length > 0) return primary;
+  if (typeof fallback === 'string' && fallback.length > 0) return fallback;
+  return undefined;
+}
+
+/**
+ * Merges staff user records returned by the `app_users` table (which may lack a `password` column)
+ * with backup records stored in `__system_staff_registry__` so passwords, PINs, and registry-only
+ * staff entries are never silently dropped during cloud sync.
+ */
+export function mergeStaffUsersWithRegistry(tableUsers: any[], registryUsers: any[]): any[] {
+  const safeTable = Array.isArray(tableUsers) ? tableUsers.filter(Boolean) : [];
+  const safeRegistry = Array.isArray(registryUsers) ? registryUsers.filter(Boolean) : [];
+
+  const regByEmail = new Map<string, any>();
+  const regById = new Map<string, any>();
+
+  for (const r of safeRegistry) {
+    const emailKey = normalizeEmailKey(r.email);
+    if (emailKey) regByEmail.set(emailKey, r);
+    if (r.id) regById.set(String(r.id), r);
+  }
+
+  const matchedRegistryObjects = new Set<any>();
+  const merged: any[] = [];
+
+  for (const u of safeTable) {
+    const emailKey = normalizeEmailKey(u.email);
+    const idKey = u.id ? String(u.id) : '';
+    const reg = (emailKey && regByEmail.get(emailKey)) || (idKey && regById.get(idKey)) || null;
+
+    if (!reg) {
+      merged.push({
+        ...u,
+        password: pickNonEmptyString(u.password),
+      });
+      continue;
+    }
+
+    matchedRegistryObjects.add(reg);
+    const tableTime = parseTimestampMs(u.updatedAt ?? u.updated_at);
+    const regTime = parseTimestampMs(reg.updatedAt ?? reg.updated_at);
+    const preferred = tableTime >= regTime ? u : reg;
+    const fallback = tableTime >= regTime ? reg : u;
+
+    const mergedPassword =
+      tableTime >= regTime
+        ? pickNonEmptyString(u.password, reg.password)
+        : pickNonEmptyString(reg.password, u.password);
+
+    const mergedPin =
+      tableTime >= regTime
+        ? pickNonEmptyString(u.pinCode, reg.pinCode)
+        : pickNonEmptyString(reg.pinCode, u.pinCode);
+
+    merged.push({
+      ...fallback,
+      ...preferred,
+      id: preferred.id || fallback.id,
+      pinCode: mergedPin,
+      password: mergedPassword,
+    });
+  }
+
+  for (const r of safeRegistry) {
+    if (!matchedRegistryObjects.has(r)) {
+      merged.push({
+        ...r,
+        password: pickNonEmptyString(r.password),
+      });
+    }
+  }
+
+  return merged;
+}
+
+/**
+ * Returns true when a local staff user must be pushed to Supabase (either missing remotely,
+ * has a newer `updatedAt`, has a different PIN, or possesses a password missing/different remotely).
+ */
+export function doesUserNeedCloudPush(localUser: any, remoteUser: any): boolean {
+  if (!remoteUser) return true;
+  if (isTimestampNewer(localUser?.updatedAt, remoteUser?.updatedAt)) return true;
+
+  const localPin = typeof localUser?.pinCode === 'string' ? localUser.pinCode : '';
+  const remotePin = typeof remoteUser?.pinCode === 'string' ? remoteUser.pinCode : '';
+  if (localPin !== remotePin) return true;
+
+  const localPw = typeof localUser?.password === 'string' ? localUser.password : '';
+  const remotePw = typeof remoteUser?.password === 'string' ? remoteUser.password : '';
+  if (localPw.length > 0 && localPw !== remotePw) return true;
+
+  return false;
+}
+

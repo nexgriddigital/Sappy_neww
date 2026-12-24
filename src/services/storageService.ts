@@ -1059,14 +1059,21 @@ class StorageService {
 
   registerUser(userData: Omit<AppUser, 'id' | 'createdAt'>): AppUser {
     const users = this.getUsers();
+    const now = new Date().toISOString();
+    const cleanPassword =
+      typeof userData.password === 'string' && userData.password.trim().length > 0
+        ? userData.password.trim()
+        : undefined;
     const existing = users.find((u) => u.email.toLowerCase() === userData.email.toLowerCase());
     if (existing) {
       // Update existing
       const updated: AppUser = {
         ...existing,
         ...userData,
+        password: cleanPassword || existing.password,
         status: userData.status || existing.status || 'active',
-        lastLoginAt: new Date().toISOString(),
+        updatedAt: now,
+        lastLoginAt: now,
       };
       const list = users.map((u) => (u.id === existing.id ? updated : u));
       this.set(STORAGE_KEYS.USERS, list);
@@ -1076,10 +1083,12 @@ class StorageService {
 
     const newUser: AppUser = {
       ...userData,
+      password: cleanPassword,
       id: `usr-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       status: userData.status || 'active',
-      createdAt: new Date().toISOString(),
-      lastLoginAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
+      lastLoginAt: now,
     };
 
     const updatedList = [newUser, ...users];
@@ -1212,17 +1221,22 @@ class StorageService {
   }
 
   verifyUserLoginCredential(user: AppUser, entered: string): boolean {
-    const clean = (entered || '').trim();
+    const raw = typeof entered === 'string' ? entered : '';
+    const clean = raw.trim();
     if (!clean || !user) return false;
 
     // 1. User's 4-digit PIN (if set)
-    if (user.pinCode && user.pinCode === clean) {
+    if (user.pinCode && user.pinCode.trim() === clean) {
       return true;
     }
 
     // 2. User's personal Password (PW)
     if (user.password) {
-      return user.password === clean;
+      return (
+        user.password === raw ||
+        user.password === clean ||
+        user.password.trim() === clean
+      );
     }
 
     // 3. Legacy fallback before user sets a personal PW: current Store Master Passcode

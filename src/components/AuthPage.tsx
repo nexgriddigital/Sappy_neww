@@ -258,28 +258,47 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         user = storageService.verifyUserPin(enteredPass);
       }
 
-      // 3. Check Supabase Auth if configured
-      if (!user && cleanEmail && enteredPass) {
+      // Check local credential first when we already have a matched staff record
+      let isCredentialValid =
+        user && user.status !== 'suspended'
+          ? storageService.verifyUserLoginCredential(user, enteredPass)
+          : false;
+
+      // 3. Check Supabase Auth if configured (either no local match OR local check failed with a password)
+      const effectiveEmail = cleanEmail || user?.email?.trim().toLowerCase() || '';
+      if (
+        (!user || (!isCredentialValid && user.status !== 'suspended' && enteredPass.length >= 6)) &&
+        effectiveEmail &&
+        enteredPass
+      ) {
         const supabase = await getSupabase();
         if (supabase) {
           try {
             const { data, error: supaErr } = await supabase.auth.signInWithPassword({
-              email: cleanEmail,
+              email: effectiveEmail,
               password: enteredPass,
             });
 
             if (!supaErr && data.user) {
               const metadata = data.user.user_metadata || {};
-              user = {
-                id: data.user.id,
-                email: data.user.email || cleanEmail,
-                fullName: metadata.full_name || cleanEmail.split('@')[0],
-                role: (metadata.role as UserRole) || 'owner',
-                storeName: metadata.store_name || storeName,
-                createdAt: data.user.created_at,
-                lastLoginAt: new Date().toISOString(),
-              };
+              if (user) {
+                user = {
+                  ...user,
+                  lastLoginAt: new Date().toISOString(),
+                };
+              } else {
+                user = {
+                  id: data.user.id,
+                  email: data.user.email || effectiveEmail,
+                  fullName: metadata.full_name || effectiveEmail.split('@')[0],
+                  role: (metadata.role as UserRole) || 'owner',
+                  storeName: metadata.store_name || storeName,
+                  createdAt: data.user.created_at,
+                  lastLoginAt: new Date().toISOString(),
+                };
+              }
               authenticatedViaSupabase = true;
+              isCredentialValid = true;
             }
           } catch {}
         }
@@ -305,10 +324,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         return;
       }
 
-      // Verify personal Password, 4-digit PIN, or (if no personal PW is set) Master Passcode
-      const isCredentialValid = authenticatedViaSupabase || storageService.verifyUserLoginCredential(user, enteredPass);
-
-      if (!isCredentialValid) {
+      if (!isCredentialValid && !authenticatedViaSupabase) {
         setError(`Incorrect PIN or password for ${user.fullName}. Please verify your 4-digit PIN or account password.`);
         setLoading(false);
         return;
@@ -838,6 +854,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   <Lock className="w-4 h-4 text-charcoal-500 absolute left-3.5 top-3" />
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
                     placeholder="Enter password or 4-digit PIN..."
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}

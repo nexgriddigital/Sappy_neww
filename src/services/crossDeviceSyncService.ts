@@ -4,8 +4,10 @@ import { Sale, CreditPayment, Expense } from '../types/pos.ts';
 import {
   decodeCustomerFromRemoteRow,
   decodeSaleFromRemoteRow,
+  doesUserNeedCloudPush,
   encodeCustomerNotesWithMeta,
   encodeSaleNotesWithReturnMetadata,
+  mergeStaffUsersWithRegistry,
 } from '../utils/syncMetadataCodec.ts';
 import {
   isTimestampNewer,
@@ -996,15 +998,21 @@ class CrossDeviceSyncService {
               storageService.mergeProductsFromRemote(mappedProducts, syncStartedAt);
             }
 
-            // Merge Customers + fallback staff registry
+            // Merge Customers + staff registry (always preserve registry passwords even when app_users succeeds)
             const staffRegRecord = remoteCustomersRaw.find((c: any) => c.id === '__system_staff_registry__');
-            if (!tableSyncSucceeded && staffRegRecord && staffRegRecord.notes) {
+            let staffRegistryUsers: any[] = [];
+            if (staffRegRecord && typeof staffRegRecord.notes === 'string') {
               try {
                 const parsedStaff = JSON.parse(staffRegRecord.notes);
-                if (Array.isArray(parsedStaff) && parsedStaff.length > 0) {
-                  remoteUsersFound = parsedStaff;
+                if (Array.isArray(parsedStaff)) {
+                  staffRegistryUsers = parsedStaff;
                 }
               } catch {}
+            }
+            if (staffRegistryUsers.length > 0) {
+              remoteUsersFound = tableSyncSucceeded
+                ? mergeStaffUsersWithRegistry(remoteUsersFound, staffRegistryUsers)
+                : staffRegistryUsers;
             }
             const mappedCustomers = remoteCustomersRaw
               .filter((c: any) => !delSet.has(c.id) && !c.id.startsWith('__system_'))
@@ -1151,14 +1159,26 @@ class CrossDeviceSyncService {
             Boolean(options?.isNewSetup) ||
             (currentExpenses.length > 0 && (didMutateLocally || currentExpenses.some((e) => !remoteExpIds.has(e.id))));
 
-          const remoteUserMap = new Map(remoteUsersFound.map((u: any) => [u.id, u]));
+          const remoteUserById = new Map<string, any>();
+          const remoteUserByEmail = new Map<string, any>();
+          for (const ru of remoteUsersFound) {
+            if (!ru) continue;
+            if (ru.id) remoteUserById.set(String(ru.id), ru);
+            if (typeof ru.email === 'string' && ru.email.trim()) {
+              remoteUserByEmail.set(ru.email.trim().toLowerCase(), ru);
+            }
+          }
           const usersNeedPush =
             Boolean(options?.isNewSetup) ||
             (currentUsers.length > 0 &&
               (didMutateLocally ||
                 currentUsers.some((u) => {
-                  const ru = remoteUserMap.get(u.id);
-                  return !ru || isTimestampNewer(u.updatedAt, ru.updatedAt);
+                  const emailKey = typeof u.email === 'string' ? u.email.trim().toLowerCase() : '';
+                  const ru =
+                    (emailKey && remoteUserByEmail.get(emailKey)) ||
+                    remoteUserById.get(String(u.id)) ||
+                    null;
+                  return doesUserNeedCloudPush(u, ru);
                 })));
 
           const writeTasks: Array<Promise<void>> = [];
