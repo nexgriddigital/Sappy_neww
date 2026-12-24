@@ -34,6 +34,7 @@ import {
   generateUniqueBarcode,
   generateUniqueSku,
 } from '../utils/productValidation.ts';
+import { formatCount, formatMoney } from '../utils/numberFormat.ts';
 
 const BulkImportModal = React.lazy(() =>
   import('./BulkImportModal.tsx').then((m) => ({ default: m.BulkImportModal }))
@@ -347,16 +348,16 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
       const threshold = getEffectiveThreshold(item);
       const deficit = Math.max(0, threshold - item.stockLevel);
       const orderQty = Math.max(deficit, 10);
-      return `${idx + 1}. ${item.name} (${item.sku})\n   Current Stock: ${item.stockLevel} ${item.unit} | Reorder Threshold: ${threshold} | Suggested Order: ${orderQty} ${item.unit} | Cost: ${config.currencySymbol}${(orderQty * item.costPrice).toFixed(2)}`;
+      return `${idx + 1}. ${item.name} (${item.sku})\n   Current Stock: ${formatCount(item.stockLevel)} ${item.unit} | Reorder Threshold: ${formatCount(threshold)} | Suggested Order: ${formatCount(orderQty)} ${item.unit} | Cost: ${config.currencySymbol}${formatMoney(orderQty * item.costPrice)}`;
     });
 
-    const header = `=== REORDER PURCHASE ORDER — ${config.storeName.toUpperCase()} ===\nDate: ${new Date().toLocaleDateString()}\nTotal Items Requiring Reorder: ${itemsNeedingReorder.length}\n\n`;
+    const header = `=== REORDER PURCHASE ORDER — ${config.storeName.toUpperCase()} ===\nDate: ${new Date().toLocaleDateString()}\nTotal Items Requiring Reorder: ${formatCount(itemsNeedingReorder.length)}\n\n`;
     const totalEst = itemsNeedingReorder.reduce((acc, item) => {
       const threshold = getEffectiveThreshold(item);
       const orderQty = Math.max(Math.max(0, threshold - item.stockLevel), 10);
       return acc + orderQty * item.costPrice;
     }, 0);
-    const footer = `\nEstimated Purchase Order Total: ${config.currencySymbol}${totalEst.toFixed(2)}`;
+    const footer = `\nEstimated Purchase Order Total: ${config.currencySymbol}${formatMoney(totalEst)}`;
 
     navigator.clipboard.writeText(header + lines.join('\n\n') + footer);
     setCopiedPo(true);
@@ -612,15 +613,15 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
         <div className="bg-charcoal-900 p-4 rounded-xl border border-charcoal-800 shadow-2xs">
           <p className="text-xs text-charcoal-400 font-medium">Retail Stock Valuation</p>
           <p className="text-xl font-extrabold font-mono text-white mt-1">
-            {config.currencySymbol}{totalRetailValue.toFixed(2)}
+            {config.currencySymbol}{formatMoney(totalRetailValue)}
           </p>
-          <p className="text-[11px] text-charcoal-400 mt-1">{totalUnits} total units in stock</p>
+          <p className="text-[11px] text-charcoal-400 mt-1">{formatCount(totalUnits)} total units in stock</p>
         </div>
 
         <div className="bg-charcoal-900 p-4 rounded-xl border border-charcoal-800 shadow-2xs">
           <p className="text-xs text-charcoal-400 font-medium">Wholesale Cost (COGS Asset)</p>
           <p className="text-xl font-extrabold font-mono text-charcoal-300 mt-1">
-            {config.currencySymbol}{totalCostValue.toFixed(2)}
+            {config.currencySymbol}{formatMoney(totalCostValue)}
           </p>
           <p className="text-[11px] text-charcoal-400 mt-1">Inventory purchase investment</p>
         </div>
@@ -628,7 +629,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
         <div className="bg-charcoal-900 p-4 rounded-xl border border-charcoal-800 shadow-2xs">
           <p className="text-xs text-charcoal-400 font-medium">Potential Retail Margin</p>
           <p className="text-xl font-extrabold font-mono text-forest-400 mt-1">
-            {config.currencySymbol}{potentialProfit.toFixed(2)}
+            {config.currencySymbol}{formatMoney(potentialProfit)}
           </p>
           <p className="text-[11px] text-forest-400/80 mt-1">
             {totalRetailValue > 0 ? `${((potentialProfit / totalRetailValue) * 100).toFixed(1)}% markup margin` : '0%'}
@@ -656,11 +657,11 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
               reorderCount > 0 ? 'text-amber-400' : 'text-charcoal-400'
             }`}
           >
-            {reorderCount} item{reorderCount === 1 ? '' : 's'}
+            {formatCount(reorderCount)} item{reorderCount === 1 ? '' : 's'}
           </p>
           <p className="text-[11px] text-charcoal-400 mt-1 flex items-center justify-between">
             <span>
-              {reorderCount > 0 ? `${outOfStockCount} out of stock` : 'Healthy stock levels'}
+              {reorderCount > 0 ? `${formatCount(outOfStockCount)} out of stock` : 'Healthy stock levels'}
             </span>
             <span className="text-amber-400 font-bold underline text-[10px]">
               {filterBelowReorderOnly ? 'View All' : 'Filter Now'}
@@ -999,12 +1000,12 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
 
                     {/* Wholesale Cost */}
                     <td className="py-3.5 px-4 text-right font-mono text-charcoal-400">
-                      {config.currencySymbol}{product.costPrice.toFixed(2)}
+                      {config.currencySymbol}{formatMoney(product.costPrice)}
                     </td>
 
                     {/* Retail Selling Price */}
                     <td className="py-3.5 px-4 text-right font-mono font-bold text-white">
-                      {config.currencySymbol}{product.sellingPrice.toFixed(2)}
+                      {config.currencySymbol}{formatMoney(product.sellingPrice)}
                     </td>
 
                     {/* Margin */}
@@ -1140,7 +1141,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                           Order +{suggestedOrder} {item.unit}
                         </p>
                         <p className="text-[11px] text-charcoal-400 font-mono">
-                          Cost: {config.currencySymbol}{estCost.toFixed(2)}
+                          Cost: {config.currencySymbol}{formatMoney(estCost)}
                         </p>
                       </div>
                     </div>
@@ -1154,13 +1155,13 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                 <span className="text-xs text-charcoal-400">Total Purchase Budget:</span>
                 <p className="text-base font-extrabold font-mono text-white">
                   {config.currencySymbol}
-                  {itemsNeedingReorder
-                    .reduce((acc, item) => {
+                  {formatMoney(
+                    itemsNeedingReorder.reduce((acc, item) => {
                       const threshold = getEffectiveThreshold(item);
                       const orderQty = Math.max(Math.max(0, threshold - item.stockLevel), 10);
                       return acc + orderQty * item.costPrice;
                     }, 0)
-                    .toFixed(2)}
+                  )}
                 </p>
               </div>
 
@@ -1516,7 +1517,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                 <div className="text-right">
                   <span className="text-charcoal-400">Wholesale Unit Cost:</span>
                   <p className="font-mono font-bold text-white text-sm">
-                    {config.currencySymbol}{restockProduct.costPrice.toFixed(2)}
+                    {config.currencySymbol}{formatMoney(restockProduct.costPrice)}
                   </p>
                 </div>
               </div>
@@ -1540,7 +1541,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                 <span>Restock Invoice Cost:</span>
                 <span className="font-mono font-bold text-forest-400 text-sm">
                   {config.currencySymbol}
-                  {((parseInt(restockQty, 10) || 0) * restockProduct.costPrice).toFixed(2)}
+                  {formatMoney((parseInt(restockQty, 10) || 0) * restockProduct.costPrice)}
                 </span>
               </div>
             </div>
