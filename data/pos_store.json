@@ -3722,7 +3722,7 @@
       "lowStockThreshold": 5,
       "unit": "pcs",
       "description": "",
-      "updatedAt": "2026-11-30T09:37:50.142+00:00"
+      "updatedAt": "2026-12-24T09:00:10.518+00:00"
     },
     {
       "id": "probe-1797951430762",
@@ -3741,6 +3741,45 @@
   ],
   "customers": [],
   "sales": [
+    {
+      "id": "sale-1798102744365-ljnh",
+      "invoiceNumber": "INV-2026-0005",
+      "timestamp": "2026-12-24T08:59:04.365+00:00",
+      "customerName": "Walk-in Retail Customer",
+      "subtotal": 4.5,
+      "taxRate": 0,
+      "taxAmount": 0,
+      "discountAmount": 0,
+      "totalAmount": 4.5,
+      "totalCost": 2,
+      "grossProfit": 2.5,
+      "paymentMethod": "cash",
+      "amountTendered": 4.5,
+      "changeGiven": 0,
+      "isCreditPaid": true,
+      "paidAmount": 4.5,
+      "items": [
+        {
+          "sku": "STN-0266",
+          "name": "Watercolor Paints (Tubes)",
+          "unit": "pcs",
+          "category": "Writing & Pens",
+          "quantity": 1,
+          "unitCost": 2,
+          "lineTotal": 4.5,
+          "productId": "prod-1796031470142",
+          "unitPrice": 4.5,
+          "lineCostTotal": 2,
+          "discountPercent": 0
+        }
+      ],
+      "isReturned": true,
+      "status": "returned",
+      "returnedAt": "2026-12-24T09:00:10.518Z",
+      "returnReason": "Customer Return (Defective/Damaged)",
+      "refundMethod": "cash",
+      "returnedBy": "Yohannes Leulseged"
+    },
     {
       "id": "sale-1795607260894",
       "invoiceNumber": "INV-2026-0004",
@@ -3976,8 +4015,8 @@
       "password": "Sappy#1313"
     }
   ],
-  "lastSyncedAt": "2026-12-24T05:21:18.330Z",
-  "version": 75348,
+  "lastSyncedAt": "2026-12-24T09:04:53.401Z",
+  "version": 75379,
   "isReset": false,
   "initialized": true,
   "resetEpoch": 1795598398424

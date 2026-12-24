@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import {
   Upload,
   FileSpreadsheet,
@@ -18,9 +18,11 @@ import {
   parsePdfFile,
   saveBulkProducts,
 } from '../services/bulkImportService.ts';
+import { analyzeBulkImportDuplicates } from '../utils/productValidation.ts';
 
 interface BulkImportModalProps {
   config: StoreConfig;
+  existingProducts: Product[];
   isOpen: boolean;
   onClose: () => void;
   onImportComplete: () => void;
@@ -28,6 +30,7 @@ interface BulkImportModalProps {
 
 export const BulkImportModal: React.FC<BulkImportModalProps> = ({
   config,
+  existingProducts,
   isOpen,
   onClose,
   onImportComplete,
@@ -43,6 +46,26 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
   const [isDragging, setIsDragging] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const duplicateAnalysis = useMemo(
+    () => analyzeBulkImportDuplicates(parsedProducts, existingProducts, importMode),
+    [parsedProducts, existingProducts, importMode]
+  );
+
+  const selectableProducts = useMemo(
+    () => parsedProducts.filter((p) => !duplicateAnalysis.blockedIds.has(p.id)),
+    [parsedProducts, duplicateAnalysis]
+  );
+
+  const effectiveSelectedIds = useMemo(() => {
+    const next = new Set<string>();
+    for (const id of selectedIds) {
+      if (!duplicateAnalysis.blockedIds.has(id)) {
+        next.add(id);
+      }
+    }
+    return next;
+  }, [selectedIds, duplicateAnalysis]);
 
   if (!isOpen) return null;
 
@@ -72,9 +95,20 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
         result = await parsePdfFile(selectedFile);
       }
 
+      const initialAnalysis = analyzeBulkImportDuplicates(
+        result.products,
+        existingProducts,
+        importMode
+      );
       setParsedProducts(result.products);
       setParseErrors(result.errors);
-      setSelectedIds(new Set(result.products.map((p) => p.id)));
+      setSelectedIds(
+        new Set(
+          result.products
+            .filter((p) => !initialAnalysis.blockedIds.has(p.id))
+            .map((p) => p.id)
+        )
+      );
     } catch (err: any) {
       setParseErrors([`Failed to parse file: ${err.message || 'Unknown error'}`]);
     } finally {
@@ -92,7 +126,8 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
   };
 
   const handleToggleSelect = (id: string) => {
-    const next = new Set(selectedIds);
+    if (duplicateAnalysis.blockedIds.has(id)) return;
+    const next = new Set(effectiveSelectedIds);
     if (next.has(id)) {
       next.delete(id);
     } else {
@@ -102,21 +137,25 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
   };
 
   const handleSelectAll = () => {
-    if (selectedIds.size === parsedProducts.length) {
+    if (effectiveSelectedIds.size === selectableProducts.length) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(parsedProducts.map((p) => p.id)));
+      setSelectedIds(new Set(selectableProducts.map((p) => p.id)));
     }
   };
 
   const handleConfirmImport = () => {
-    const toImport = parsedProducts.filter((p) => selectedIds.has(p.id));
+    const toImport = parsedProducts.filter((p) => effectiveSelectedIds.has(p.id));
     if (toImport.length === 0) return;
 
     const result = saveBulkProducts(toImport, importMode);
     onImportComplete();
+    const skippedNote =
+      result.skippedDuplicates > 0
+        ? ` (${result.skippedDuplicates} duplicate${result.skippedDuplicates === 1 ? '' : 's'} blocked)`
+        : '';
     setImportSuccess(
-      `Successfully imported ${result.added} new products and updated ${result.updated} existing SKUs!`
+      `Imported ${result.added} new products and updated ${result.updated} existing SKUs${skippedNote}.`
     );
 
     setTimeout(() => {
@@ -372,16 +411,30 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
                     onClick={handleSelectAll}
                     className="text-xs font-semibold text-forest-400 hover:text-forest-300 cursor-pointer"
                   >
-                    {selectedIds.size === parsedProducts.length ? 'Deselect All' : 'Select All'}
+                    {effectiveSelectedIds.size === selectableProducts.length && selectableProducts.length > 0
+                      ? 'Deselect All'
+                      : 'Select All Valid'}
                   </button>
                   <span className="text-xs text-charcoal-400 font-mono font-bold">
-                    {selectedIds.size} of {parsedProducts.length} selected
+                    {effectiveSelectedIds.size} of {selectableProducts.length} valid selected
                   </span>
                 </div>
               </div>
 
+              {duplicateAnalysis.duplicateCount > 0 && (
+                <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-700/70 text-rose-200 flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <p className="text-[11px] leading-relaxed">
+                    <span className="font-bold text-rose-300">
+                      {duplicateAnalysis.duplicateCount} duplicate row{duplicateAnalysis.duplicateCount === 1 ? '' : 's'} blocked automatically.
+                    </span>{' '}
+                    Duplicate product names, SKUs, and barcodes cannot be imported as new entries.
+                  </p>
+                </div>
+              )}
+
               {/* Import Mode Radio */}
-              <div className="flex items-center gap-4 text-xs p-3 rounded-xl bg-charcoal-950 border border-charcoal-800">
+              <div className="flex flex-wrap items-center gap-4 text-xs p-3 rounded-xl bg-charcoal-950 border border-charcoal-800">
                 <span className="font-semibold text-charcoal-300">Import Mode:</span>
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input
@@ -413,7 +466,10 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
                       <th className="py-2.5 px-3 w-8 text-center">
                         <input
                           type="checkbox"
-                          checked={selectedIds.size === parsedProducts.length && parsedProducts.length > 0}
+                          checked={
+                            selectableProducts.length > 0 &&
+                            effectiveSelectedIds.size === selectableProducts.length
+                          }
                           onChange={handleSelectAll}
                           className="rounded border-charcoal-700 text-forest-500 focus:ring-forest-500"
                         />
@@ -429,26 +485,48 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
                   <tbody className="divide-y divide-charcoal-800/80 font-mono text-[11px]">
                     {parsedProducts.map((p) => {
                       const isLow = p.stockLevel <= p.lowStockThreshold;
-                      const isSelected = selectedIds.has(p.id);
+                      const rowStatus = duplicateAnalysis.rowStatuses.get(p.id);
+                      const isBlocked = duplicateAnalysis.blockedIds.has(p.id);
+                      const isSelected = effectiveSelectedIds.has(p.id);
                       return (
                         <tr
                           key={p.id}
                           onClick={() => handleToggleSelect(p.id)}
-                          className={`cursor-pointer transition-colors ${
-                            isSelected ? 'bg-charcoal-900/90' : 'opacity-40 hover:opacity-75'
-                          } ${isLow ? 'border-l-2 border-forest-500' : ''}`}
+                          className={`transition-colors ${
+                            isBlocked
+                              ? 'bg-rose-950/25 opacity-75 cursor-not-allowed'
+                              : isSelected
+                              ? 'bg-charcoal-900/90 cursor-pointer'
+                              : 'opacity-40 hover:opacity-75 cursor-pointer'
+                          } ${isLow && !isBlocked ? 'border-l-2 border-forest-500' : isBlocked ? 'border-l-2 border-rose-500' : ''}`}
                         >
                           <td className="py-2 px-3 text-center" onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
+                              disabled={isBlocked}
                               checked={isSelected}
                               onChange={() => handleToggleSelect(p.id)}
-                              className="rounded border-charcoal-700 text-forest-500 focus:ring-forest-500"
+                              className="rounded border-charcoal-700 text-forest-500 focus:ring-forest-500 disabled:opacity-40 disabled:cursor-not-allowed"
                             />
                           </td>
                           <td className="py-2 px-3 font-bold text-forest-400">{p.sku}</td>
                           <td className="py-2 px-3 font-sans font-semibold text-white">
                             <span className="truncate max-w-[220px] block">{p.name}</span>
+                            {isBlocked && rowStatus?.reason && (
+                              <span className="block text-[10px] font-mono font-normal text-rose-300 mt-0.5">
+                                {rowStatus.kind === 'duplicate_in_file'
+                                  ? 'Blocked: Duplicate in file'
+                                  : rowStatus.kind === 'code_conflict'
+                                  ? 'Blocked: Code conflict'
+                                  : 'Blocked: Duplicate item'}{' '}
+                                — {rowStatus.reason}
+                              </span>
+                            )}
+                            {!isBlocked && rowStatus?.kind === 'update' && (
+                              <span className="block text-[10px] font-mono font-normal text-amber-300 mt-0.5">
+                                Updates existing ({rowStatus.matchedProduct?.sku})
+                              </span>
+                            )}
                           </td>
                           <td className="py-2 px-3 font-sans text-charcoal-300">{p.category}</td>
                           <td className="py-2 px-3 text-center">
@@ -488,12 +566,12 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
 
           <button
             type="button"
-            disabled={selectedIds.size === 0 || isParsing}
+            disabled={effectiveSelectedIds.size === 0 || isParsing}
             onClick={handleConfirmImport}
             className="px-5 py-2.5 rounded-xl bg-forest-700 hover:bg-forest-600 disabled:opacity-40 text-white font-bold text-xs flex items-center gap-2 border border-forest-500 shadow-md transition-all cursor-pointer active:scale-95"
           >
             <CheckCircle className="w-4 h-4 text-forest-200" />
-            <span>Confirm & Import {selectedIds.size} Products</span>
+            <span>Confirm & Import {effectiveSelectedIds.size} Products</span>
           </button>
         </div>
 

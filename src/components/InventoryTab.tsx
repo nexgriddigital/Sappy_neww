@@ -28,6 +28,12 @@ import {
   exportInventoryToExcel,
   exportInventoryToPdf,
 } from '../utils/exportHelpers.ts';
+import {
+  findAllDuplicateFields,
+  findDuplicateProduct,
+  generateUniqueBarcode,
+  generateUniqueSku,
+} from '../utils/productValidation.ts';
 
 const BulkImportModal = React.lazy(() =>
   import('./BulkImportModal.tsx').then((m) => ({ default: m.BulkImportModal }))
@@ -36,7 +42,7 @@ const BulkImportModal = React.lazy(() =>
 interface InventoryTabProps {
   products: Product[];
   config: StoreConfig;
-  onSaveProduct: (product: Product) => void;
+  onSaveProduct: (product: Product) => { ok: boolean; error?: string } | void;
   onDeleteProduct: (productId: string) => void;
   onAdjustStock: (productId: string, delta: number) => void;
   onRefreshData?: () => void;
@@ -122,6 +128,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   const [formLowThreshold, setFormLowThreshold] = useState('5');
   const [formUnit, setFormUnit] = useState('pcs');
   const [formDesc, setFormDesc] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Quick Restock State
   const [restockProduct, setRestockProduct] = useState<Product | null>(null);
@@ -186,12 +193,45 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     return products.filter((p) => p.stockLevel <= 0).length;
   }, [products]);
 
+  // Live duplicate checks for Add / Edit Product modal
+  const duplicateFields = useMemo(() => {
+    if (!isProductModalOpen) return {};
+    return findAllDuplicateFields(
+      products,
+      {
+        id: editingProduct?.id,
+        name: formName,
+        sku: formSku,
+        barcode: formBarcode,
+      },
+      editingProduct
+        ? { excludeId: editingProduct.id, onlyChangedAgainst: editingProduct }
+        : undefined
+    );
+  }, [isProductModalOpen, products, editingProduct, formName, formSku, formBarcode]);
+
+  const activeDuplicateConflict = useMemo(() => {
+    if (!isProductModalOpen) return null;
+    return findDuplicateProduct(
+      products,
+      {
+        id: editingProduct?.id,
+        name: formName,
+        sku: formSku,
+        barcode: formBarcode,
+      },
+      editingProduct
+        ? { excludeId: editingProduct.id, onlyChangedAgainst: editingProduct }
+        : undefined
+    );
+  }, [isProductModalOpen, products, editingProduct, formName, formSku, formBarcode]);
+
   // Open Modal for Add
   const handleOpenAdd = () => {
     setEditingProduct(null);
-    const count = products.length + 1;
-    setFormSku(`STN-${String(count).padStart(4, '0')}`);
-    setFormBarcode(`890123${String(count).padStart(6, '0')}`);
+    setFormError(null);
+    setFormSku(generateUniqueSku(products));
+    setFormBarcode(generateUniqueBarcode(products));
     setFormName('');
     setFormCategory('Writing & Pens');
     setFormCostPrice('2.00');
@@ -206,6 +246,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   // Open Modal for Edit
   const handleOpenEdit = (p: Product) => {
     setEditingProduct(p);
+    setFormError(null);
     setFormSku(p.sku);
     setFormBarcode(p.barcode || '');
     setFormName(p.name);
@@ -222,15 +263,44 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   // Save Product
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName || !formSku) return;
+    setFormError(null);
+
+    const cleanedName = formName.trim().replace(/\s+/g, ' ');
+    const cleanedSku = formSku.trim();
+    const cleanedBarcode = formBarcode.trim();
+
+    if (!cleanedName || !cleanedSku) {
+      setFormError('Product Name and SKU Code are required.');
+      return;
+    }
+
+    const candidateBarcode = cleanedBarcode || generateUniqueBarcode(products);
+
+    const duplicate = findDuplicateProduct(
+      products,
+      {
+        id: editingProduct?.id,
+        name: cleanedName,
+        sku: cleanedSku,
+        barcode: candidateBarcode,
+      },
+      editingProduct
+        ? { excludeId: editingProduct.id, onlyChangedAgainst: editingProduct }
+        : undefined
+    );
+
+    if (duplicate) {
+      setFormError(duplicate.message);
+      return;
+    }
 
     const thresholdVal = parseInt(formLowThreshold, 10) || 5;
 
     const saved: Product = {
       id: editingProduct ? editingProduct.id : `prod-${Date.now()}`,
-      sku: formSku.trim(),
-      barcode: formBarcode.trim() || `890${Date.now().toString().slice(-9)}`,
-      name: formName.trim(),
+      sku: cleanedSku,
+      barcode: candidateBarcode,
+      name: cleanedName,
       category: formCategory,
       costPrice: parseFloat(formCostPrice) || 0,
       sellingPrice: parseFloat(formSellingPrice) || 0,
@@ -241,7 +311,11 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
       description: formDesc.trim() || undefined,
     };
 
-    onSaveProduct(saved);
+    const result = onSaveProduct(saved);
+    if (result && !result.ok) {
+      setFormError(result.error || 'Duplicate item entry is not allowed.');
+      return;
+    }
     setIsProductModalOpen(false);
   };
 
@@ -1139,6 +1213,45 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
             </div>
 
             <div className="p-6 space-y-4 text-xs overflow-y-auto max-h-[70vh]">
+              {/* Duplicate / Validation Alert Banner */}
+              {(activeDuplicateConflict || formError) && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-rose-950/60 border border-rose-700/80 text-rose-100 space-y-2"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertOctagon className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <p className="text-[11px] leading-relaxed font-medium">
+                      {activeDuplicateConflict ? activeDuplicateConflict.message : formError}
+                    </p>
+                  </div>
+                  {activeDuplicateConflict && (
+                    <div className="flex flex-wrap items-center gap-2 pl-6">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(activeDuplicateConflict.match)}
+                        className="px-2.5 py-1 rounded-lg bg-charcoal-900 hover:bg-charcoal-800 border border-charcoal-700 text-[11px] font-semibold text-white cursor-pointer"
+                      >
+                        Edit Existing Item
+                      </button>
+                      {!editingProduct && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const match = activeDuplicateConflict.match;
+                            setIsProductModalOpen(false);
+                            handleOpenRestock(match);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-amber-900/70 hover:bg-amber-800 border border-amber-600/70 text-[11px] font-semibold text-amber-100 cursor-pointer"
+                        >
+                          Restock Existing Instead
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Product Name */}
               <div>
                 <label className="block text-xs font-bold text-charcoal-300 uppercase tracking-wider mb-1">
@@ -1148,10 +1261,23 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                   type="text"
                   required
                   value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
+                  onChange={(e) => {
+                    setFormName(e.target.value);
+                    if (formError) setFormError(null);
+                  }}
                   placeholder="e.g. Spiral Ruled Notebook A4 (80 Sheets)"
-                  className="w-full px-3 py-2 bg-charcoal-950 border border-charcoal-700 rounded-xl text-white placeholder-charcoal-500 focus:border-forest-500"
+                  aria-invalid={Boolean(duplicateFields.name)}
+                  className={`w-full px-3 py-2 bg-charcoal-950 border rounded-xl text-white placeholder-charcoal-500 ${
+                    duplicateFields.name
+                      ? 'border-rose-500 focus:border-rose-400'
+                      : 'border-charcoal-700 focus:border-forest-500'
+                  }`}
                 />
+                {duplicateFields.name && (
+                  <p className="text-[11px] text-rose-300 mt-1">
+                    Already exists as &quot;{duplicateFields.name.name}&quot; ({duplicateFields.name.sku})
+                  </p>
+                )}
               </div>
 
               {/* SKU & Barcode */}
@@ -1164,9 +1290,22 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                     type="text"
                     required
                     value={formSku}
-                    onChange={(e) => setFormSku(e.target.value)}
-                    className="w-full px-3 py-2 bg-charcoal-950 border border-charcoal-700 rounded-xl font-mono text-white focus:border-forest-500"
+                    onChange={(e) => {
+                      setFormSku(e.target.value);
+                      if (formError) setFormError(null);
+                    }}
+                    aria-invalid={Boolean(duplicateFields.sku)}
+                    className={`w-full px-3 py-2 bg-charcoal-950 border rounded-xl font-mono text-white ${
+                      duplicateFields.sku
+                        ? 'border-rose-500 focus:border-rose-400'
+                        : 'border-charcoal-700 focus:border-forest-500'
+                    }`}
                   />
+                  {duplicateFields.sku && (
+                    <p className="text-[11px] text-rose-300 mt-1">
+                      Used by &quot;{duplicateFields.sku.name}&quot;
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-charcoal-300 uppercase tracking-wider mb-1">
@@ -1175,10 +1314,23 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                   <input
                     type="text"
                     value={formBarcode}
-                    onChange={(e) => setFormBarcode(e.target.value)}
+                    onChange={(e) => {
+                      setFormBarcode(e.target.value);
+                      if (formError) setFormError(null);
+                    }}
                     placeholder="Scan or leave auto"
-                    className="w-full px-3 py-2 bg-charcoal-950 border border-charcoal-700 rounded-xl font-mono text-white focus:border-forest-500"
+                    aria-invalid={Boolean(duplicateFields.barcode)}
+                    className={`w-full px-3 py-2 bg-charcoal-950 border rounded-xl font-mono text-white ${
+                      duplicateFields.barcode
+                        ? 'border-rose-500 focus:border-rose-400'
+                        : 'border-charcoal-700 focus:border-forest-500'
+                    }`}
                   />
+                  {duplicateFields.barcode && (
+                    <p className="text-[11px] text-rose-300 mt-1">
+                      Used by &quot;{duplicateFields.barcode.name}&quot;
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1303,7 +1455,8 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-forest-700 hover:bg-forest-600 text-white font-bold rounded-xl cursor-pointer shadow-sm active:scale-95 border border-forest-600/50"
+                disabled={Boolean(activeDuplicateConflict)}
+                className="px-5 py-2.5 bg-forest-700 hover:bg-forest-600 disabled:bg-charcoal-800 disabled:text-charcoal-500 disabled:border-charcoal-700 disabled:cursor-not-allowed text-white font-bold rounded-xl cursor-pointer shadow-sm active:scale-95 border border-forest-600/50"
               >
                 {editingProduct ? 'Save Product Changes' : 'Add to Inventory'}
               </button>
@@ -1418,6 +1571,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
         <React.Suspense fallback={null}>
           <BulkImportModal
             config={config}
+            existingProducts={products}
             isOpen={isBulkImportOpen}
             onClose={() => setIsBulkImportOpen(false)}
             onImportComplete={() => {

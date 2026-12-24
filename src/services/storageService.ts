@@ -23,6 +23,10 @@ import {
   isSupabaseConfigured,
 } from '../lib/supabase.ts';
 import { getNextSequenceNumber } from '../utils/dateUtils.ts';
+import {
+  DuplicateProductConflict,
+  findDuplicateProduct,
+} from '../utils/productValidation.ts';
 
 const STORAGE_KEYS = {
   INITIALIZED: 'sappy_pos_initialized_v2',
@@ -274,12 +278,33 @@ class StorageService {
     return INITIAL_PRODUCTS;
   }
 
-  saveProduct(product: Product): Product[] {
+  trySaveProduct(
+    product: Product
+  ): { ok: true; products: Product[] } | { ok: false; error: string; conflict: DuplicateProductConflict } {
     const products = this.getProducts();
     const index = products.findIndex((p) => p.id === product.id);
+    const existingById = index >= 0 ? products[index] : undefined;
+
+    const normalizedProduct: Product = {
+      ...product,
+      name: product.name.trim().replace(/\s+/g, ' '),
+      sku: product.sku.trim(),
+      barcode: (product.barcode || '').trim(),
+    };
+
+    const conflict = findDuplicateProduct(
+      products,
+      normalizedProduct,
+      existingById ? { excludeId: existingById.id, onlyChangedAgainst: existingById } : undefined
+    );
+
+    if (conflict) {
+      return { ok: false, error: conflict.message, conflict };
+    }
+
     let updated: Product[];
     const now = new Date().toISOString();
-    const toSave = { ...product, updatedAt: now };
+    const toSave = { ...normalizedProduct, updatedAt: now };
 
     if (index >= 0) {
       updated = [...products];
@@ -288,7 +313,15 @@ class StorageService {
       updated = [toSave, ...products];
     }
     this.set(STORAGE_KEYS.PRODUCTS, updated);
-    return updated;
+    return { ok: true, products: updated };
+  }
+
+  saveProduct(product: Product): Product[] {
+    const result = this.trySaveProduct(product);
+    if (result.ok) {
+      return result.products;
+    }
+    return this.getProducts();
   }
 
   deleteProduct(productId: string): Product[] {

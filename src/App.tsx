@@ -493,10 +493,15 @@ export default function App() {
   };
 
   // Product Management
-  const handleSaveProduct = (product: Product) => {
-    storageService.saveProduct(product);
+  const handleSaveProduct = (product: Product): { ok: boolean; error?: string } => {
+    const result = storageService.trySaveProduct(product);
+    if (!result.ok) {
+      showToast('Duplicate Item Blocked', result.error, 'error');
+      return { ok: false, error: result.error };
+    }
     reloadData();
     crossDeviceSyncService.triggerActionSync(10);
+    return { ok: true };
   };
 
   const handleDeleteProduct = (productId: string) => {

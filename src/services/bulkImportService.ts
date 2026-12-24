@@ -1,5 +1,10 @@
 import { Product, ProductCategory, StoreConfig } from '../types/pos.ts';
 import { storageService } from './storageService.ts';
+import {
+  analyzeBulkImportDuplicates,
+  generateUniqueBarcode,
+  generateUniqueSku,
+} from '../utils/productValidation.ts';
 
 export const VALID_CATEGORIES: ProductCategory[] = [
   'Writing & Pens',
@@ -408,9 +413,10 @@ export async function parseExcelFile(file: File): Promise<{ products: Product[];
       return;
     }
 
-    const count = idx + 1;
-    const defaultSku = `STN-${String(count).padStart(4, '0')}`;
-    const defaultBarcode = `890123${String(count).padStart(6, '0')}`;
+    const existingCatalog = storageService.getProducts();
+    const combinedCodes = [...existingCatalog, ...products];
+    const defaultSku = generateUniqueSku(combinedCodes);
+    const defaultBarcode = generateUniqueBarcode(combinedCodes);
 
     const sku = String(getVal('sku', 'sku code', 'code', 'item code') || defaultSku).trim();
     const barcode = String(getVal('barcode', 'upc', 'ean', 'bar code') || defaultBarcode).trim();
@@ -540,12 +546,13 @@ export async function parsePdfFile(file: File): Promise<{ products: Product[]; e
         let lowStockThreshold = 5;
         let unit = 'pcs';
 
+        const combinedCodes = [...storageService.getProducts(), ...products];
         // Check first token for SKU pattern
         if (tokens[0].match(/^[a-zA-Z0-9_-]{3,15}$/)) {
           sku = tokens[0];
           name = tokens[1];
         } else {
-          sku = `STN-${String(products.length + 1).padStart(4, '0')}`;
+          sku = generateUniqueSku(combinedCodes);
           name = tokens[0];
         }
 
@@ -594,10 +601,11 @@ export async function parsePdfFile(file: File): Promise<{ products: Product[]; e
         }
 
         if (name && name.length >= 2) {
+          const combinedForBarcode = [...storageService.getProducts(), ...products];
           products.push({
             id: `prod-pdf-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 4)}`,
             sku,
-            barcode: `890123${String(products.length + 1).padStart(6, '0')}`,
+            barcode: generateUniqueBarcode(combinedForBarcode),
             name,
             category,
             costPrice: Math.max(0, costPrice),
@@ -631,40 +639,55 @@ export async function parsePdfFile(file: File): Promise<{ products: Product[]; e
 export function saveBulkProducts(
   newProducts: Product[],
   mode: 'append' | 'replace' = 'append'
-): { added: number; updated: number; total: number } {
+): { added: number; updated: number; skippedDuplicates: number; total: number } {
   const existing = storageService.getProducts();
+  const analysis = analyzeBulkImportDuplicates(newProducts, existing, mode);
 
   if (mode === 'replace') {
-    // Replace whole catalog
-    newProducts.forEach((p) => storageService.saveProduct(p));
-    return { added: newProducts.length, updated: 0, total: newProducts.length };
+    const uniqueBatch = newProducts.filter((p) => !analysis.blockedIds.has(p.id));
+    uniqueBatch.forEach((p) => storageService.saveProduct(p));
+    return {
+      added: uniqueBatch.length,
+      updated: 0,
+      skippedDuplicates: analysis.duplicateCount,
+      total: storageService.getProducts().length,
+    };
   }
 
-  // Append & update existing by SKU
   let added = 0;
   let updated = 0;
+  let skippedDuplicates = 0;
 
-  newProducts.forEach((newP) => {
-    const existingIndex = existing.findIndex(
-      (e) => e.sku.toLowerCase() === newP.sku.toLowerCase() || (newP.barcode && e.barcode === newP.barcode)
-    );
+  for (const newP of newProducts) {
+    const status = analysis.rowStatuses.get(newP.id);
+    if (!status || analysis.blockedIds.has(newP.id)) {
+      skippedDuplicates += 1;
+      continue;
+    }
 
-    if (existingIndex >= 0) {
-      // Update existing product
-      storageService.saveProduct({
-        ...existing[existingIndex],
+    if (status.kind === 'update' && status.matchedProduct) {
+      const target = status.matchedProduct;
+      const result = storageService.trySaveProduct({
+        ...target,
         ...newP,
-        id: existing[existingIndex].id, // Keep original ID
+        id: target.id,
         updatedAt: new Date().toISOString(),
       });
-      updated++;
+      if (result.ok) {
+        updated += 1;
+      } else {
+        skippedDuplicates += 1;
+      }
     } else {
-      // Add new
-      storageService.saveProduct(newP);
-      added++;
+      const result = storageService.trySaveProduct(newP);
+      if (result.ok) {
+        added += 1;
+      } else {
+        skippedDuplicates += 1;
+      }
     }
-  });
+  }
 
   const total = storageService.getProducts().length;
-  return { added, updated, total };
+  return { added, updated, skippedDuplicates, total };
 }
